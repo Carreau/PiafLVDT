@@ -22,4 +22,9 @@ if ! python -c "import streamlit" 2>/dev/null; then
     exit 1
 fi
 
-exec python -m streamlit run app.py "$@"
+# Lecture d'un chemin saisi et écriture dans un dossier de la machine : permis
+# ici parce que l'utilisateur est devant sa propre machine. Ne pas définir
+# cette variable sur un serveur. L'écoute se limite à la machine elle-même.
+export PIAFLVDT_LOCAL=1
+
+exec python -m streamlit run app.py --server.address localhost "$@"

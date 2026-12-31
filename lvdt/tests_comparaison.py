@@ -173,6 +173,25 @@ def test_valeur_par_arbre():
     series[1].ajustement = {"x": x[:100]}
     series[0].dates_croissance = {2025: {"start": 100, "stop": 250}}
     series[1].dates_croissance = {2025: {"start": 130, "stop": 190}}
+    # La transition entre les deux méthodes de datation.
+    verifier("sans anciennes dates, elles ne sont pas proposées",
+             "fin" in C.resumes_disponibles(series)
+             and "fin_ancienne" not in C.resumes_disponibles(series))
+    series[0].dates_croissance_ancienne = {2025: {"start": 140, "stop": 230}}
+    v, b = C.valeur_par_arbre(series[:2], "fin_ancienne", annee=2025)
+    verifier("l'ancienne méthode lit ses propres dates",
+             list(v) == [230] and b["absentes"] == [series[1].cle], str(v))
+    v, _ = C.valeur_par_arbre(series[:2], "fin", annee=2025)
+    verifier("la méthode par défaut lit les nouvelles", list(v) == [250, 190])
+    verifier("le début au bord se juge sur la méthode comparée",
+             not C.alertes_dates(series[:1], 2025, "dates_anciennes"))
+    for s, oui in zip(series[:2], (True, False)):
+        s.reglages["lissage"] = {"normaliser": oui}
+    series[1].dates_croissance_ancienne = {2025: {"start": 1, "stop": 2}}
+    verifier("la normalisation ne compte que pour l'ancienne méthode",
+             C.reglages_differents(series[:2], "fin_ancienne")
+             and not C.reglages_differents(series[:2], "fin"))
+
     alertes = C.alertes_dates(series[:2], 2025)
     verifier("dates : périodes inégales et début au bord sont signalés",
              len(alertes) == 2 and "1 arbre" in alertes[1], str(alertes))

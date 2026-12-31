@@ -350,9 +350,13 @@ def lissage(medianes, lisse, titre=None, ylabel=None, teinte=None):
     return _mise_en_page(figure, titre, ylabel, hauteur=360)
 
 
-def dates_croissance(lisse, dates, titre=None, ylabel=None, teinte=None):
+def dates_croissance(lisse, dates, titre=None, ylabel=None, teinte=None,
+                     anciennes=None):
     """
     Le lissage, marqué des dates de début et de fin détectées.
+
+    `anciennes` ajoute en pointillé gris les dates de l'ancienne
+    normalisation, là où elles diffèrent.
     """
 
     figure = go.Figure()
@@ -363,6 +367,32 @@ def dates_croissance(lisse, dates, titre=None, ylabel=None, teinte=None):
         name="Lissage GAM", showlegend=False,
         hovertemplate="%{y:.3f}<extra></extra>",
     ))
+
+    for an, bornes in (anciennes or {}).items():
+
+        for cle, libelle in (("start", "ancien début"),
+                             ("stop", "ancienne fin")):
+
+            jour = bornes.get(cle)
+
+            if jour is None or jour == (dates or {}).get(an, {}).get(cle):
+                continue
+
+            quand = (pd.Timestamp(f"{an}-01-01")
+                     + pd.Timedelta(days=int(jour) - 1))
+
+            figure.add_vline(
+                x=quand, line=dict(color="#6B736D", width=1.5, dash="dot"),
+            )
+
+            # En bas : les deux dates sont souvent proches, et leurs textes
+            # se chevaucheraient en haut.
+            figure.add_annotation(
+                x=quand, y=0.0, yref="paper",
+                text=f"{libelle} · {quand:%d/%m}",
+                showarrow=False, yanchor="bottom",
+                font=dict(size=11.5, color="#6B736D"),
+            )
 
     for an, bornes in (dates or {}).items():
 

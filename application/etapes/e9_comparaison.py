@@ -22,6 +22,7 @@ import plot_comparaison as tracer
 from comparaison import (
     NIVEAUX,
     RESUMES,
+    SOURCES_DATES,
     alertes_dates,
     annees_des_dates,
     comparer,
@@ -385,7 +386,8 @@ def _empreinte(session, series):
         # Les objets eux-mêmes, comparés par identité : un indicateur
         # recalculé est un nouveau tableau.
         "tables": [t for s in series for t in
-                   (s.indicateurs, s.ecophysio, s.dates_croissance)],
+                   (s.indicateurs, s.ecophysio, s.dates_croissance,
+                    s.dates_croissance_ancienne)],
     }
 
 
@@ -423,13 +425,13 @@ def _calculer(session, series, choisis, temoin, communs, annee):
 
             alertes = _alertes(session, series, resume, bilan)
 
-            if source == "dates":
-                alertes += alertes_dates(series, annee)
+            if source in SOURCES_DATES:
+                alertes += alertes_dates(series, annee, source)
 
             resultats[resume] = {
                 "alertes": alertes,
                 "valeurs": valeurs, "bilan": bilan,
-                "annee": annee if source == "dates" else None,
+                "annee": annee if source in SOURCES_DATES else None,
                 "temoin": temoin,
                 "tests": comparer(valeurs, session.groupes, temoin),
             }
@@ -475,10 +477,12 @@ def _alertes(session, series, resume, bilan):
             "retrouver une période plus longue."
         )
 
-    etape = {"journaliers": "journaliers", "dates": "lissage"}.get(source)
+    par_dates = source in SOURCES_DATES
+    etape = "lissage" if par_dates else source
 
-    if etape and any(
-        not _couvre(s.reglages[etape]["periode"], session, source == "dates")
+    # L'écophysiologie porte sur toute la série : la période n'y change rien.
+    if source != "ecophysio" and any(
+        not _couvre(s.reglages[etape]["periode"], session, par_dates)
         for s in series if etape in s.reglages
     ):
         alertes.append(
@@ -603,13 +607,14 @@ def _montrer_un(resume, resultat, groupes):
     for alerte in resultat["alertes"]:
         st.warning(alerte, icon=":material/warning:")
 
-    if resultat["annee"] is not None:
-        st.caption(
-            "À lire avec prudence : la normalisation divise chaque série par "
-            "son maximum sans retirer son niveau de départ. Les dates "
-            "dépendent donc en partie du zéro du capteur, ce qui peut "
-            "ressembler à un effet de la modalité. Le gain de GRO n'a pas "
-            "ce défaut."
+    if RESUMES[resume][1] == "dates_anciennes":
+        st.warning(
+            "Ancienne méthode : la série est divisée par son maximum sans "
+            "retirer son niveau de départ. Ces dates dépendent en partie du "
+            "zéro du capteur, ce qui peut ressembler à un effet de la "
+            "modalité. Elles servent à comparer avec des résultats "
+            "antérieurs ; pour conclure, préférez les dates par défaut.",
+            icon=":material/warning:",
         )
 
     if bilan["absentes"]:

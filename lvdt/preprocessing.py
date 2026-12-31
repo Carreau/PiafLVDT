@@ -38,6 +38,14 @@ def zoom(
 
 
 def fix_time_index(df, freq='15min'):
+    """
+    Ramène les mesures sur une grille régulière, trous comblés par report.
+
+    Chaque point de grille prend la mesure la plus proche, à un demi-pas au
+    plus. Un `reindex` exact perdait toute mesure décalée de la grille : un
+    enregistreur redémarré à une autre minute donnait une série constante
+    jusqu'à la fin, sans message.
+    """
 
     df = df[~df.index.duplicated(keep='first')]
 
@@ -47,7 +55,9 @@ def fix_time_index(df, freq='15min'):
         freq=freq
     )
 
-    df = df.reindex(full_index)
+    df = df.reindex(
+        full_index, method="nearest", tolerance=pd.Timedelta(freq) / 2
+    )
 
     df = df.ffill()
 

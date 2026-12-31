@@ -15,8 +15,9 @@ textColor = "#18201B"
 font = "sans serif"
 
 [server]
-# Les fichiers de mesures peuvent être volumineux.
-maxUploadSize = 400
+# En Mo. Le plus gros fichier de mesures du projet en pèse 4 ; un fichier
+# téléversé tient en entier dans la mémoire du serveur, d'où une borne basse.
+maxUploadSize = 100
 
 [browser]
 gatherUsageStats = false

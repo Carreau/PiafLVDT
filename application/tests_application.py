@@ -25,11 +25,15 @@ Les tests portent sur ce qui peut casser en silence :
 
 import contextlib
 import io
+import os
 import re
 import sys
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
+
+# Les tests éprouvent l'usage local ; `test_acces_au_disque` éprouve l'autre.
+os.environ["PIAFLVDT_LOCAL"] = "1"
 
 
 DOSSIER = Path(__file__).resolve().parent
@@ -685,6 +689,19 @@ def test_dates_de_croissance():
     verifier("chaque série porte ses dates",
              all(v.dates_croissance is not None for v in s.series.values()))
 
+    verifier("les anciennes dates accompagnent les nouvelles",
+             dates is not None
+             and {"Ancien début", "Ancienne fin", "Écart fin (j)"}
+             <= set(dates.columns)
+             and all(v.dates_croissance_ancienne for v in s.series.values()))
+
+    from etapes import e8_export
+
+    verifier("et sont exportées à côté",
+             all({"start", "stop", "start_ancienne", "stop_ancienne"}
+                 <= set(e8_export._dates_en_tableau(v).columns)
+                 for v in s.series.values()))
+
     # La fenêtre couvre toute la série : le début détecté tombe sur le
     # premier jour analysé, et le garde-fou doit le dire.
     verifier("l'artefact de bord est signalé",
@@ -760,6 +777,111 @@ def test_export():
     verifier("l'écriture sur disque donne les mêmes fichiers",
              ecrits == noms,
              f"{len(ecrits)} écrit(s)")
+
+
+def test_acces_au_disque():
+    """
+    Sur un serveur, un visiteur ne doit atteindre que son dossier de dépôt.
+    """
+
+    print("\nAccès au disque")
+
+    import acces_fichiers
+    import streamlit as st
+
+    class Depose:
+
+        def __init__(self, nom, contenu):
+            self.name, self.contenu = nom, contenu
+
+        def getbuffer(self):
+            return self.contenu
+
+    depot = acces_fichiers._dossier_depot().resolve()
+
+    for nom in ("../fuite.csv", "/tmp/fuite.csv", "..\\fuite.csv"):
+        ecrit = acces_fichiers.enregistrer_televersement(Depose(nom, b"x"))
+        verifier(f"« {nom} » reste dans le dossier de dépôt",
+                 ecrit.resolve() == depot / "fuite.csv", str(ecrit))
+
+    # Une autre session : même nom de fichier, autre dossier.
+    premier = acces_fichiers.enregistrer_televersement(
+        Depose("mesures.csv", b"A"))
+    gardee = st.session_state.pop(acces_fichiers._CLE_DEPOT)
+    second = acces_fichiers.enregistrer_televersement(
+        Depose("mesures.csv", b"B"))
+
+    verifier("deux sessions ne partagent pas leurs fichiers",
+             premier != second and premier.read_bytes() == b"A")
+
+    gardee.cleanup()
+    st.session_state.pop(acces_fichiers._CLE_DEPOT).cleanup()
+
+    # Sans PIAFLVDT_LOCAL, ni chemin saisi ni écriture sur disque.
+    local = os.environ.pop("PIAFLVDT_LOCAL", None)
+
+    try:
+        at = demarrer()
+        verifier("aucun champ de chemin hors usage local",
+                 not [t for t in at.text_input if "chemin" in t.label])
+
+        at = aller_a(charger(inspecter(at)), "8 · Export")
+        verifier("aucune écriture sur disque hors usage local",
+                 not [b for b in at.button if "Écrire" in b.label]
+                 and not at.exception)
+    finally:
+        if local is not None:
+            os.environ["PIAFLVDT_LOCAL"] = local
+
+
+def test_reajuster_oublie_les_dates():
+    """
+    De nouveaux ajustements rendent fausses les dates tirées des anciens.
+    """
+
+    print("\nRéajustement et dates")
+
+    at = aller_a(charger(inspecter(demarrer())), "6 · Lissage GAM")
+
+    with silence():
+        bouton(at, "Ajuster le modèle").click().run()
+        at = aller_a(at, "7 · Taux et dates")
+        bouton(at, "Calculer les dates").click().run()
+
+    avaient = [s.dates_croissance is not None
+               for s in session(at).series.values()]
+
+    at = aller_a(at, "6 · Lissage GAM")
+
+    with silence():
+        bouton(at, "Ajuster le modèle").click().run()
+
+    verifier("réajuster efface les dates de l'ajustement précédent",
+             all(avaient)
+             and all(s.dates_croissance is None
+                     for s in session(at).series.values()))
+
+
+def test_pas_du_fichier_au_nettoyage():
+    """
+    Le nettoyage part du pas du fichier, sans dédoubler les mesures.
+    """
+
+    print("\nPas de temps proposé au nettoyage")
+
+    from etapes import e3_nettoyage
+    from series import Session
+
+    s = Session()
+
+    with silence():
+        demi_heure = s.series[s.ajouter_series(
+            str(AUTRE), ["LVDT corrigé"], unite="mm")[0]]
+        quart = s.series[s.ajouter_series(str(FICHIER), ["NLT2"])[0]]
+
+    verifier("30 min pour un fichier à 30 min, 15 pour un fichier à 15",
+             e3_nettoyage._pas_du_fichier(demi_heure) == "30min"
+             and e3_nettoyage._pas_du_fichier(quart) == "15min")
 
 
 def test_tableaux_de_definitions():
@@ -994,6 +1116,9 @@ def principal():
         test_lissage_et_retrace,
         test_dates_de_croissance,
         test_export,
+        test_acces_au_disque,
+        test_reajuster_oublie_les_dates,
+        test_pas_du_fichier_au_nettoyage,
         test_tableaux_de_definitions,
         test_modalites_et_comparaison,
         test_metier_reste_neutre,

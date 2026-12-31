@@ -48,8 +48,8 @@ from indicateurs import ECOPHYSIO_AVEC_FENETRE
 
 # Source unique : clé → (libellé, source, colonne, résumé, unité).
 #
-# - source « journaliers » (étape 4), « ecophysio » (étape 5) ou « dates »
-#   (étape 7) ;
+# - source « journaliers » (étape 4), « ecophysio » (étape 5), « dates » ou
+#   « dates_anciennes » (étape 7) ;
 # - résumé « moyenne », « mediane », « maximum » ou « gain » (dernier jour
 #   moins premier jour).
 #
@@ -100,7 +100,17 @@ RESUMES = {
               "jour de l'année"),
     "fin": ("Fin de croissance", "dates", "stop", None, "jour de l'année"),
     "duree": ("Durée de croissance", "dates", "duree", None, "jours"),
+    "debut_ancien": ("Début de croissance, ancienne méthode",
+                     "dates_anciennes", "start", None, "jour de l'année"),
+    "fin_ancienne": ("Fin de croissance, ancienne méthode",
+                     "dates_anciennes", "stop", None, "jour de l'année"),
+    "duree_ancienne": ("Durée de croissance, ancienne méthode",
+                       "dates_anciennes", "duree", None, "jours"),
 }
+
+# Les deux jeux de dates de l'étape 7. L'ancien n'est là que le temps de la
+# transition (TRANSITION_DATES.md) : il dépend du zéro du capteur.
+SOURCES_DATES = ("dates", "dates_anciennes")
 
 # Les grandeurs dont le zéro dépend de la pose du capteur : seul leur écart à
 # un jour de référence se compare d'un arbre à l'autre.
@@ -120,6 +130,12 @@ def _table(serie, source):
             "ecophysio": serie.ecophysio}[source]
 
 
+def _dates(serie, source):
+
+    return (serie.dates_croissance if source == "dates"
+            else serie.dates_croissance_ancienne)
+
+
 def resumes_disponibles(series):
     """
     Les résumés calculables sur au moins une des séries, dans l'ordre du
@@ -127,8 +143,8 @@ def resumes_disponibles(series):
     """
 
     def present(serie, source, colonne):
-        if source == "dates":
-            return serie.dates_croissance is not None
+        if source in SOURCES_DATES:
+            return _dates(serie, source) is not None
         table = _table(serie, source)
         return table is not None and colonne in table.columns
 
@@ -216,16 +232,22 @@ def reglages_differents(series, resume):
             return (serie.reglages.get("ecophysio")
                     if colonne in ECOPHYSIO_AVEC_FENETRE else None)
 
-        return serie.reglages.get("dates"), serie.reglages.get("lissage")
+        lissage = dict(serie.reglages.get("lissage", {}))
+
+        # Les dates par défaut ne dépendent pas de la normalisation.
+        if source == "dates":
+            lissage.pop("normaliser", None)
+
+        return serie.reglages.get("dates"), lissage
 
     calculees = [s for s in series
-                 if (s.dates_croissance if source == "dates"
+                 if (_dates(s, source) if source in SOURCES_DATES
                      else _table(s, source)) is not None]
 
     return any(retenus(s) != retenus(calculees[0]) for s in calculees[1:])
 
 
-def alertes_dates(series, annee):
+def alertes_dates(series, annee, source="dates"):
     """
     Ce qui rend des dates de croissance douteuses à comparer, en clair.
 
@@ -237,7 +259,7 @@ def alertes_dates(series, annee):
 
     for serie in series:
 
-        if serie.ajustement is None or not serie.dates_croissance:
+        if serie.ajustement is None or not _dates(serie, source):
             continue
 
         jours = pd.DatetimeIndex(serie.ajustement["x"])
@@ -248,7 +270,7 @@ def alertes_dates(series, annee):
 
         bornes.add((jours.min().normalize(), jours.max().normalize()))
 
-        debut = (serie.dates_croissance.get(annee) or {}).get("start")
+        debut = (_dates(serie, source).get(annee) or {}).get("start")
 
         if not pd.isna(debut) and debut - jours.min().dayofyear <= 1:
             au_bord.append(serie.cle)
@@ -313,13 +335,13 @@ def valeur_par_arbre(series, resume, debut=None, fin=None,
     bilan = {"absentes": [], "debut": None, "fin": None, "jours": None,
              "limitante": None, "disjointes": False}
 
-    if source == "dates":
+    if source in SOURCES_DATES:
 
         valeurs = {}
 
         for serie in series:
 
-            bornes = (serie.dates_croissance or {}).get(annee) or {}
+            bornes = (_dates(serie, source) or {}).get(annee) or {}
             depart, arrivee = bornes.get("start"), bornes.get("stop")
 
             if colonne == "duree":

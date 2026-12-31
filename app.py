@@ -101,6 +101,8 @@ choix = st.segmented_control(
     options=etat.ETAPES,
     default=etat.etape_courante(),
     key="piaflvdt_etape",
+    # Recliquer l'étape en cours la désélectionnait et ramenait à l'étape 1.
+    required=True,
     label_visibility="collapsed",
 )
 
