@@ -819,6 +819,56 @@ def test_acces_au_disque():
             os.environ["PIAFLVDT_LOCAL"] = local
 
 
+def test_reajuster_oublie_les_dates():
+    """
+    De nouveaux ajustements rendent fausses les dates tirées des anciens.
+    """
+
+    print("\nRéajustement et dates")
+
+    at = aller_a(charger(inspecter(demarrer())), "6 · Lissage GAM")
+
+    with silence():
+        bouton(at, "Ajuster le modèle").click().run()
+        at = aller_a(at, "7 · Taux et dates")
+        bouton(at, "Calculer les dates").click().run()
+
+    avaient = [s.dates_croissance is not None
+               for s in session(at).series.values()]
+
+    at = aller_a(at, "6 · Lissage GAM")
+
+    with silence():
+        bouton(at, "Ajuster le modèle").click().run()
+
+    verifier("réajuster efface les dates de l'ajustement précédent",
+             all(avaient)
+             and all(s.dates_croissance is None
+                     for s in session(at).series.values()))
+
+
+def test_pas_du_fichier_au_nettoyage():
+    """
+    Le nettoyage part du pas du fichier, sans dédoubler les mesures.
+    """
+
+    print("\nPas de temps proposé au nettoyage")
+
+    from etapes import e3_nettoyage
+    from series import Session
+
+    s = Session()
+
+    with silence():
+        demi_heure = s.series[s.ajouter_series(
+            str(AUTRE), ["LVDT corrigé"], unite="mm")[0]]
+        quart = s.series[s.ajouter_series(str(FICHIER), ["NLT2"])[0]]
+
+    verifier("30 min pour un fichier à 30 min, 15 pour un fichier à 15",
+             e3_nettoyage._pas_du_fichier(demi_heure) == "30min"
+             and e3_nettoyage._pas_du_fichier(quart) == "15min")
+
+
 def test_tableaux_de_definitions():
     """
     Les modes de calcul doivent être lisibles en entier.
@@ -959,6 +1009,8 @@ def principal():
         test_dates_de_croissance,
         test_export,
         test_acces_au_disque,
+        test_reajuster_oublie_les_dates,
+        test_pas_du_fichier_au_nettoyage,
         test_tableaux_de_definitions,
         test_metier_reste_neutre,
         test_catalogues_partages,

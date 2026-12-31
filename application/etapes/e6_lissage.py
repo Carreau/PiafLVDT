@@ -119,6 +119,11 @@ def _ajuster(serie, session, reglages):
     Ajuste le modèle d'une série et range le résultat sur elle.
     """
 
+    # Les dates de l'étape 7 viennent de l'ajustement qu'on remplace. Les
+    # garder les ferait tracer sur la nouvelle courbe, et exporter.
+    serie.dates_croissance = None
+    serie.resume_croissance = None
+
     medianes = serie.medianes_journalieres(session.date_debut,
                                            session.date_fin)
 
@@ -154,6 +159,8 @@ def _ajuster_toutes(session, reglages):
     retenues = session.series_selectionnees()
 
     faits, refus = [], []
+
+    etat.oublier("e7_dates", "e7_alertes", "e7_message")
 
     with st.status(f"Ajustement de {len(retenues)} modèle(s)…",
                    expanded=True) as statut:

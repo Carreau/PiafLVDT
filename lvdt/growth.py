@@ -160,6 +160,21 @@ def normalize_daily_series(daily_data):
     return daily_data / maximum
 
 
+def derivee_par_jour(valeurs, index):
+    """
+    Dérivée d'une courbe journalière, par jour réellement écoulé.
+
+    `np.gradient(valeurs)` seul dérive par ligne : après un trou de 30 jours,
+    il attribuerait à un seul jour la croissance de tout le mois.
+    """
+
+    index = pd.DatetimeIndex(index)
+
+    return np.gradient(
+        np.asarray(valeurs), (index - index[0]) / pd.Timedelta(days=1)
+    )
+
+
 def growth_rate_summary_pygam(daily_data, y_pred, years):
     """
     Taux de croissance maximal et jour du maximum, par année.
@@ -173,7 +188,7 @@ def growth_rate_summary_pygam(daily_data, y_pred, years):
         Colonnes `Year`, `Maximum growth rate`, `Day of maximum growth`.
     """
 
-    growth_rate = np.gradient(y_pred)
+    growth_rate = derivee_par_jour(y_pred, daily_data.index)
 
     data = pd.DataFrame({
         "date": daily_data.index,
@@ -237,7 +252,7 @@ def get_dates_of_growth_start_and_stop_pygam(
     # ---------------------------------
     # Dérivée de la courbe GAM
     # ---------------------------------
-    growth_rate = np.gradient(y_pred)
+    growth_rate = derivee_par_jour(y_pred, daily_data.index)
 
     # ---------------------------------
     # Préparation des données
@@ -363,4 +378,4 @@ def write_start_stop_dates_in_csv(start_stop_dates_dict, target_folder,
         df = put_start_stop_dates_in_dataframe(start_stop_dates_dict,
                                                name_col="year")
         df.to_csv(os.path.join(target_folder, file_name),
-                  sep=';', index=False)
+                  sep=';', index=False)

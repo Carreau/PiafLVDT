@@ -25,6 +25,7 @@ from IPython.display import display, clear_output
 
 from catalogue import apercu_fichier, cle_serie, lire_colonnes
 from DendroDataset import DendroDataset
+from growth import derivee_par_jour
 from plot_utils import plot_overlay
 
 
@@ -2680,7 +2681,7 @@ def panneau_croissance(session):
 
         # -- courbe du taux de croissance -------------------------------
         figure = serie.dataset.plot_rate_curve(
-            pd.Series(np.gradient(lisse), index=index),
+            pd.Series(derivee_par_jour(lisse, index), index=index),
             ylabel="Taux de croissance par jour",
             title=f"{serie.cle} — dérivée du lissage GAM",
         )

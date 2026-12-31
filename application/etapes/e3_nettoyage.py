@@ -105,6 +105,23 @@ def _choisir_serie(session):
     return session.series[choix]
 
 
+def _pas_du_fichier(serie):
+
+    pas = serie.dataset.original_data.index.to_series().diff().median()
+
+    if pd.isna(pas) or pas <= pd.Timedelta(0):
+        return "15min"
+
+    # À la seconde : l'horloge d'un enregistreur n'est pas plus précise.
+    secondes = max(round(pas.total_seconds()), 1)
+
+    if secondes == 3600:
+        return "1h"
+
+    return (f"{secondes // 60}min" if secondes % 60 == 0
+            else f"{secondes}s")
+
+
 def _reglages(serie):
 
     c1, c2, c3, c4 = st.columns([3, 3, 1.4, 1.6])
@@ -122,8 +139,17 @@ def _reglages(serie):
              "décalée.",
     )
 
-    pas = c3.selectbox("Pas de temps", ["15min", "30min", "1h"], index=0,
-                       key="e3_pas")
+    # Par défaut, le pas du fichier. Un pas plus fin répète des points et
+    # change les sauts détectés ; un pas plus large jette des mesures.
+    pas_fichier = _pas_du_fichier(serie)
+    choix_pas = ["15min", "30min", "1h"]
+
+    if pas_fichier not in choix_pas:
+        choix_pas.insert(0, pas_fichier)
+
+    pas = c3.selectbox("Pas de temps", choix_pas,
+                       index=choix_pas.index(pas_fichier),
+                       key=f"e3_pas_{serie.cle}")
 
     zones_max = c4.slider("Zones détaillées", min_value=1, max_value=20,
                           value=3, key="e3_zones_max")

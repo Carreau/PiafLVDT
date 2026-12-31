@@ -14,12 +14,12 @@ panneau le signale ; la bonne réponse est d'élargir la fenêtre à l'étape 2,
 non d'augmenter la marge de bord, qui ne ferait que décaler la réponse.
 """
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
 import etat
 import plot_plotly as tracer
+from growth import derivee_par_jour
 
 
 def afficher():
@@ -318,7 +318,7 @@ def _montrer(session):
 
         st.plotly_chart(
             tracer.courbe_taux(
-                pd.Series(np.gradient(lisse), index=index),
+                pd.Series(derivee_par_jour(lisse, index), index=index),
                 teinte=teintes[serie.cle],
             ),
             width="stretch", config={"displaylogo": False},

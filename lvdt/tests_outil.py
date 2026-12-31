@@ -1753,6 +1753,66 @@ def test_retrait_de_series():
     )
 
 
+def test_trous_dans_les_mesures():
+    """
+    Un trou ne doit ni gonfler la dérivée, ni faire échouer un calcul.
+    """
+
+    print("\nTrous dans les mesures")
+
+    from analysis import compute_daily_cycle_metrics, compute_daily_values
+    from gcv_pygam import evaluate_gcv_pygam2
+    from growth import growth_rate_summary_pygam
+
+    # Une droite à 10 µm par jour, privée de 30 jours.
+    jours = pd.date_range("2025-03-01", periods=150, freq="D")
+    droite = pd.Series(10.0 * np.arange(150), index=jours)
+    trouee = droite.drop(droite.index[60:90])
+
+    lisse = evaluate_gcv_pygam2(trouee.index, trouee.values)["smoothed"]
+    taux = growth_rate_summary_pygam(
+        trouee, lisse, [2025])["Maximum growth rate"].iloc[0]
+
+    verifier("le taux maximal ignore un trou de 30 jours",
+             abs(taux - 10) < 0.5, f"{taux} pour 10 attendu")
+
+    # Un jour entier sans mesure, au milieu de la série.
+    temps = pd.date_range("2025-06-01", periods=5 * 96, freq="15min")
+    valeurs = pd.Series(np.sin(np.arange(5 * 96) / 96 * 2 * np.pi),
+                        index=temps)
+    valeurs.loc["2025-06-03"] = np.nan
+
+    heures = compute_daily_values(
+        valeurs.to_frame("s"), ["s"], return_hours=True)["s"]["hour_max"]
+    cycle = compute_daily_cycle_metrics(valeurs.index, valeurs.values)
+
+    verifier("un jour vide ne donne pas d'heure, les autres si",
+             heures.isna().sum() == 1 and np.isnan(heures.iloc[2]))
+    verifier("un jour vide est absent du cycle, les autres non",
+             len(cycle) == 4)
+
+
+def test_mesures_hors_grille():
+    """
+    Un enregistreur redémarré à une autre minute garde ses mesures.
+    """
+
+    print("\nMesures décalées de la grille")
+
+    from preprocessing import fix_time_index
+
+    temps = pd.date_range("2025-06-01", periods=60 * 96, freq="15min")
+    decale = temps.where(temps < "2025-06-21",
+                         temps + pd.Timedelta(minutes=7))
+    serie = pd.DataFrame({"s": np.arange(60 * 96) / 96 * 10.0}, index=decale)
+
+    grille = fix_time_index(serie, freq="15min")["s"]
+
+    verifier("la croissance après le redémarrage est conservée",
+             abs(grille.iloc[-1] - serie["s"].iloc[-1]) < 1,
+             f"{grille.iloc[-1]:.0f} pour {serie['s'].iloc[-1]:.0f}")
+
+
 def test_parcours_complet():
     """
     Les huit panneaux doivent s'enchaîner sans erreur, jusqu'à l'export.
@@ -1949,6 +2009,8 @@ def principal():
         test_pas_de_temps_par_serie,
         test_calcul_et_affichage_separes,
         test_retrait_de_series,
+        test_trous_dans_les_mesures,
+        test_mesures_hors_grille,
         test_parcours_complet,
         test_parcours_multiseries,
     ):
