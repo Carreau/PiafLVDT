@@ -192,6 +192,11 @@ def _calculer(session, choisies, decalage):
             refus.append(f"**{serie.cle}** : {type(erreur).__name__} — {erreur}")
             continue
 
+        serie.reglages["journaliers"] = {
+            "decalage": decalage,
+            "periode": (session.date_debut, session.date_fin),
+        }
+
         recapitulatif.append({
             "Série": serie.cle,
             "Jours": len(serie.indicateurs),

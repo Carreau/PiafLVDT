@@ -51,6 +51,7 @@ from amorce import DOSSIER_APPLICATION
 from etapes import (
     e1_donnees, e2_series, e3_nettoyage, e4_journaliers,
     e5_ecophysio, e6_lissage, e7_croissance, e8_export,
+    e9_comparaison,
 )
 
 
@@ -89,6 +90,7 @@ PANNEAUX = {
     etat.ETAPES[5]: e6_lissage.afficher,
     etat.ETAPES[6]: e7_croissance.afficher,
     etat.ETAPES[7]: e8_export.afficher,
+    etat.ETAPES[-1]: e9_comparaison.afficher,
 }
 
 

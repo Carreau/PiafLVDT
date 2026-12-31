@@ -146,6 +146,7 @@ def _calculer(session, choisis, jours):
             continue
 
         serie.ecophysio = table
+        serie.reglages["ecophysio"] = {"fenetre": jours}
 
         recapitulatif.append({
             "Série": serie.cle,

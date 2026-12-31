@@ -119,6 +119,11 @@ def _ajuster(serie, session, reglages):
     Ajuste le modèle d'une série et range le résultat sur elle.
     """
 
+    # Les dates de l'étape 7 viennent de l'ajustement précédent : les garder
+    # ferait comparer et exporter des dates qui ne sont plus celles du modèle.
+    serie.dates_croissance = None
+    serie.resume_croissance = None
+
     medianes = serie.medianes_journalieres(session.date_debut,
                                            session.date_fin)
 
@@ -144,6 +149,9 @@ def _ajuster(serie, session, reglages):
     )
 
     serie.ajustement = ajustement
+    serie.reglages["lissage"] = {
+        **reglages, "periode": (session.date_debut, session.date_fin),
+    }
     serie.serie_ajustee = pd.Series(
         ajustement["smoothed"], index=pd.DatetimeIndex(ajustement["x"])
     )
@@ -152,6 +160,8 @@ def _ajuster(serie, session, reglages):
 def _ajuster_toutes(session, reglages):
 
     retenues = session.series_selectionnees()
+
+    etat.oublier("e7_dates", "e7_alertes", "e7_message")
 
     faits, refus = [], []
 

@@ -83,6 +83,7 @@ ETAPES = [
     "6 · Lissage GAM",
     "7 · Taux et dates",
     "8 · Export",
+    "9 · Comparaison",
 ]
 
 

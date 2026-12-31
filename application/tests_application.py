@@ -162,8 +162,10 @@ def test_demarrage():
 
     sans_erreur(at, "au démarrage")
 
-    verifier("les huit étapes sont proposées",
-             at.segmented_control and len(at.segmented_control[0].options) == 8,
+    verifier("les huit étapes et la comparaison sont proposées",
+             at.segmented_control
+             and "8 · Export" in at.segmented_control[0].options
+             and at.segmented_control[0].options[-1] == "9 · Comparaison",
              str(len(at.segmented_control[0].options)) + " étape(s)")
 
     verifier("on arrive sur l'étape des données",
@@ -810,6 +812,98 @@ def test_tableaux_de_definitions():
                  f"dernière colonne à {largeurs[-1] if largeurs else '?'} %")
 
 
+def test_modalites_et_comparaison():
+    """
+    Des noms de capteurs aux p : proposer, calculer, comparer, puis prévenir
+    quand le résultat affiché n'est plus à jour.
+    """
+
+    print("\nModalités et comparaison")
+
+    at = charger(inspecter(demarrer()), lignes=(0, 1, 2, 3, 4, 5))
+    at = aller_a(at, "9 · Comparaison")
+
+    sans_erreur(at, "à l'étape 9, sans modalité")
+
+    with silence():
+        bouton(at, "Proposer").click().run()
+
+    verifier("les réplicats sont rassemblés d'après leurs noms",
+             sorted(session(at).groupes.values()) == ["NLAGF"] * 3 + ["NLT"] * 3,
+             str(session(at).groupes))
+
+    verifier("sans indicateur calculé, l'étape renvoie en amont",
+             any("étapes 4, 5 ou 7" in i.value for i in at.info)
+             and not any("Comparer" in b.label for b in at.button))
+
+    # Saisie à la main, espaces compris, et texte qui ressemble à du HTML.
+    at.session_state[at.data_editor[0].key] = {
+        "edited_rows": {0: {"Modalité": " <b>agro</b> "}},
+        "added_rows": [], "deleted_rows": [],
+    }
+
+    with silence():
+        bouton(at, "Enregistrer").click().run()
+
+    s = session(at)
+
+    verifier("la saisie est enregistrée, sans espaces parasites",
+             list(s.groupes.values())[0] == "<b>agro</b>",
+             str(list(s.groupes.values())[0]))
+
+    verifier("et échappée dans la barre latérale",
+             any("&lt;b&gt;agro" in m.value for m in at.sidebar.markdown)
+             and not any("<b>agro" in m.value for m in at.sidebar.markdown))
+
+    with silence():
+        bouton(at, "Tout effacer").click().run()
+        bouton(at, "Proposer").click().run()
+
+    at = aller_a(at, "4 · Indicateurs journaliers")
+
+    with silence():
+        bouton(at, "Calculer").click().run()
+
+    at = aller_a(at, "9 · Comparaison")
+
+    at.multiselect(key="e9_resumes").set_value(["amplitude", "gain_median"])
+    at.selectbox(key="e9_courbe").set_value("amplitude")
+
+    with silence():
+        at.run()
+        bouton(at, "Comparer").click().run()
+
+    sans_erreur(at, "à la comparaison")
+
+    memoire = at.session_state["resultat_e9_resultats"]
+
+    verifier("les deux indicateurs sont comparés, une valeur par arbre",
+             list(memoire["par_resume"]) == ["amplitude", "gain_median"]
+             and all(len(r["valeurs"]) == 6
+                     for r in memoire["par_resume"].values()),
+             str(memoire["refus"]))
+
+    def perime():
+        return any("ont changé depuis" in w.value for w in at.warning)
+
+    verifier("le résultat est d'abord à jour, et affiché",
+             not perime() and any("Holm" in str(list(d.value.columns))
+                                  for d in at.dataframe))
+
+    at.sidebar.checkbox[0].set_value(False)
+
+    with silence():
+        at.run()
+
+    verifier("retirer un arbre signale un résultat périmé", perime())
+
+    verifier("et n'affiche plus l'ancien résultat",
+             not any("Holm" in str(list(d.value.columns))
+                     for d in at.dataframe))
+
+    sans_erreur(at, "après le retrait d'un arbre")
+
+
 def test_metier_reste_neutre():
     """
     Les modules partagés ne doivent dépendre d'aucune interface.
@@ -822,7 +916,8 @@ def test_metier_reste_neutre():
 
     print("\nNeutralité des modules partagés")
 
-    for module in ("series.py", "indicateurs.py"):
+    for module in ("series.py", "indicateurs.py", "groupes.py",
+                   "comparaison.py"):
 
         source = (RACINE / "lvdt" / module).read_text(
             encoding="utf-8")
@@ -900,6 +995,7 @@ def principal():
         test_dates_de_croissance,
         test_export,
         test_tableaux_de_definitions,
+        test_modalites_et_comparaison,
         test_metier_reste_neutre,
         test_catalogues_partages,
     ):

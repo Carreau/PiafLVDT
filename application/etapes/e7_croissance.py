@@ -162,6 +162,7 @@ def _dates_dune_serie(serie, reglages):
         )
 
     serie.dates_croissance = dates
+    serie.reglages["dates"] = dict(reglages)
 
     serie.resume_croissance = serie.dataset.growth_rate_summary_pygam(
         daily_data=valeurs, y_pred=lisse, years=annees,

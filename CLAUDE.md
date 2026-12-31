@@ -399,6 +399,26 @@ suite de tests ne voient aucune différence. Un test vérifie que ce sont bien
 les **mêmes objets** des deux côtés : une source unique recopiée n'est plus
 une source unique.
 
+**L'étape 9 compare des modalités, et l'unité statistique est l'arbre.**
+Elle n'existe que dans l'application web, le notebook étant gelé.
+`groupes.py` (modalités, rangées dans `Session.groupes` et non sur `Serie`,
+pour survivre à un rechargement) et `comparaison.py` (une valeur par arbre,
+puis les tests) ne connaissent aucune interface. À ne pas défaire :
+
+- ne jamais tester les valeurs journalières entre elles : ce serait de la
+  pseudo-réplication ;
+- `RESUMES` est la source unique des grandeurs comparables. Les niveaux y
+  sont résumés par leur **gain**, le zéro d'un capteur dépendant de sa pose ;
+- les jours mesurés se lisent sur `original_data`, parce que le nettoyage
+  comble les trous par report de la dernière valeur ;
+- `Serie.reglages` retient les réglages de chaque étape de calcul, pour
+  signaler des arbres calculés différemment. Une étape qui range un nouveau
+  résultat sur `Serie` doit y ranger aussi les siens ;
+- un résultat dont les modalités, la période ou les indicateurs ont changé
+  n'est plus affiché ni téléchargeable.
+
+Tests : `cd lvdt && python tests_comparaison.py`.
+
 ## Pièges à connaître
 
 **Cache dendro et nettoyage.** Après toute modification de `self.data`, il faut
