@@ -84,37 +84,47 @@ def _periode(session, premier, dernier):
     if session.date_fin is None:
         session.date_fin = dernier
 
+    message = etat.rappeler("e2_message")
+
+    if message:
+        st.warning(message, icon=":material/refresh:")
+        etat.oublier("e2_message")
+
     raccourcis = _raccourcis(premier, dernier)
+
+    # Les sélecteurs reprennent la fenêtre en vigueur quand on revient à
+    # l'étape, ou quand leur valeur sort de l'étendue après un retrait de
+    # séries : Streamlit refuserait alors de les dessiner.
+    bas, haut = premier.date(), dernier.date()
+
+    for cle, valeur in (("e2_debut", session.date_debut),
+                        ("e2_fin", session.date_fin)):
+
+        saisie = st.session_state.get(cle) or valeur.date()
+        st.session_state[cle] = min(max(saisie, bas), haut)
 
     c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="bottom")
 
-    debut = c1.date_input(
-        "Début", value=session.date_debut.date(),
-        min_value=premier.date(), max_value=dernier.date(),
-    )
-
-    fin = c2.date_input(
-        "Fin", value=session.date_fin.date(),
-        min_value=premier.date(), max_value=dernier.date(),
-    )
+    debut = c1.date_input("Début", min_value=bas, max_value=haut,
+                          key="e2_debut")
+    fin = c2.date_input("Fin", min_value=bas, max_value=haut, key="e2_fin")
 
     with c3:
-        raccourci = st.pills(
+        st.pills(
             "Raccourcis", options=list(raccourcis),
             selection_mode="single", label_visibility="collapsed",
-            key="e2_raccourci",
+            key="e2_raccourci", on_change=_appliquer_raccourci,
+            args=(raccourcis,),
         )
 
-    if raccourci:
-        debut, fin = raccourcis[raccourci]
-
-    session.date_debut = pd.Timestamp(debut)
-
-    # La fenêtre couvre le dernier jour **entier**. Un sélecteur de date ne
-    # renvoie qu'un jour : s'arrêter à son minuit écarterait toutes les
-    # mesures de ce jour-là, sans le moindre message — sur un pas de 15 min,
-    # 96 points par série.
-    session.date_fin = pd.Timestamp(fin) + pd.Timedelta(days=1, nanoseconds=-1)
+    if fin < debut:
+        st.error(
+            "La fin précède le début. La fenêtre reste du "
+            f"{session.date_debut:%d/%m/%Y} au {session.date_fin:%d/%m/%Y}.",
+            icon=":material/error:",
+        )
+    else:
+        _changer_fenetre(session, debut, fin)
 
     if session.date_debut > premier:
         st.warning(
@@ -124,6 +134,65 @@ def _periode(session, premier, dernier):
             "l'étape 7. Gardez la fenêtre large.",
             icon=":material/warning:",
         )
+
+
+def _appliquer_raccourci(raccourcis):
+    """
+    Remplit les deux dates, puis relâche le raccourci.
+
+    Resté enfoncé, il l'emporterait sur les dates saisies ensuite.
+    """
+
+    choix = st.session_state["e2_raccourci"]
+
+    if choix:
+        st.session_state["e2_debut"], st.session_state["e2_fin"] = (
+            raccourcis[choix])
+        st.session_state["e2_raccourci"] = None
+
+
+def _changer_fenetre(session, debut, fin):
+    """
+    Adopte la fenêtre saisie, et oublie les résultats de l'ancienne.
+
+    Les garder ferait afficher et exporter des indicateurs et des dates
+    calculés sur une autre période que celle annoncée à gauche. Les
+    indicateurs écophysiologiques restent : ils portent sur toute la série,
+    et la fenêtre ne sert qu'à les tracer.
+    """
+
+    inchangee = (session.date_debut.date() == debut
+                 and session.date_fin.date() == fin)
+
+    session.date_debut = pd.Timestamp(debut)
+
+    # La fenêtre couvre le dernier jour **entier**. Un sélecteur de date ne
+    # renvoie qu'un jour : s'arrêter à son minuit écarterait toutes les
+    # mesures de ce jour-là, sans le moindre message — sur un pas de 15 min,
+    # 96 points par série.
+    session.date_fin = pd.Timestamp(fin) + pd.Timedelta(days=1, nanoseconds=-1)
+
+    if inchangee:
+        return
+
+    calculees = [s.cle for s in session.series.values()
+                 if s.indicateurs is not None or s.ajustement is not None]
+
+    for serie in session.series.values():
+        ecophysio = serie.ecophysio
+        serie.reinitialiser_resultats()
+        serie.ecophysio = ecophysio
+
+    etat.oublier_series(session.series, ecophysio=False)
+
+    if calculees:
+        etat.retenir("e2_message",
+                     "La période a changé : les étapes 4, 6 et 7 sont à "
+                     "relancer pour "
+                     + ", ".join(f"`{c}`" for c in calculees) + ".")
+
+    # La barre de gauche, déjà dessinée, montre encore l'ancienne période.
+    st.rerun()
 
 
 def _calculer(session):

@@ -763,6 +763,84 @@ def test_export():
              f"{len(ecrits)} écrit(s)")
 
 
+def test_changement_de_periode():
+    """
+    Changer la fenêtre périme les résultats qui en dépendent, un raccourci
+    ne doit pas l'emporter sur une saisie, et une fin avant le début est
+    refusée.
+    """
+
+    print("\nChangement de période")
+
+    etape = "2 · Séries et période"
+
+    def dater(libelle, jour):
+        with silence():
+            [d for d in at.date_input if d.label == libelle][0].set_value(
+                jour).run()
+
+    at = charger(inspecter(demarrer()))
+
+    for nom, clic in (("4 · Indicateurs journaliers", "Calculer"),
+                      ("5 · Écophysiologie", "Calculer"),
+                      ("6 · Lissage GAM", "Ajuster"),
+                      ("7 · Taux et dates", "Calculer les dates")):
+        at = aller_a(at, nom)
+        with silence():
+            bouton(at, clic).click().run()
+
+    at = aller_a(at, etape)
+    serie = session(at).series[SERIES[0]]
+
+    verifier("ouvrir l'étape sans rien changer garde les résultats",
+             serie.indicateurs is not None
+             and serie.dates_croissance is not None)
+
+    dater("Fin", datetime.date(2025, 9, 30))
+    sans_erreur(at, "au changement de période")
+
+    s = session(at)
+
+    verifier("changer la fin oublie les résultats, et le dit",
+             all(v.indicateurs is None and v.ajustement is None
+                 and v.dates_croissance is None for v in s.series.values())
+             and at.session_state.get("resultat_e4_recap") is None
+             and at.session_state.get("resultat_e7_dates") is None
+             and any("à relancer" in w.value for w in at.warning))
+
+    verifier("sauf l'écophysiologie, qui n'en dépend pas",
+             all(v.ecophysio is not None for v in s.series.values())
+             and at.session_state.get("resultat_e5_recap") is not None)
+
+    with silence():
+        [b for b in at.button_group if "e2_raccourci" in str(b.key)][
+            0].set_value("Saison 2025").run()
+
+    verifier("un raccourci règle la fenêtre",
+             session(at).date_fin.date() == datetime.date(2025, 11, 30),
+             str(session(at).date_fin))
+
+    dater("Fin", datetime.date(2025, 8, 15))
+
+    verifier("une date saisie ensuite l'emporte sur le raccourci",
+             session(at).date_fin.date() == datetime.date(2025, 8, 15),
+             str(session(at).date_fin))
+
+    dater("Début", datetime.date(2025, 9, 1))
+
+    verifier("une fin avant le début est refusée, la fenêtre reste",
+             len(at.error) == 1
+             and session(at).date_debut.date() == datetime.date(2025, 5, 24)
+             and session(at).date_fin.date() == datetime.date(2025, 8, 15),
+             f"{session(at).date_debut} → {session(at).date_fin}")
+
+    at = aller_a(aller_a(at, "1 · Données"), etape)
+
+    verifier("la fenêtre est retrouvée en revenant à l'étape",
+             not at.exception and not at.error
+             and session(at).date_fin.date() == datetime.date(2025, 8, 15))
+
+
 def exclure(at, debut, fin, series=()):
     """
     Remplit le formulaire de l'étape 3 bis et le valide.
@@ -1090,6 +1168,7 @@ def principal():
         test_lissage_et_retrace,
         test_dates_de_croissance,
         test_export,
+        test_changement_de_periode,
         test_periodes_exclues,
         test_exclusion_dune_seule_serie,
         test_exclusions_affichage_et_export,

@@ -72,12 +72,14 @@ def oublier(*cles):
         st.session_state.pop(f"resultat_{cle}", None)
 
 
-def oublier_series(cles):
+def oublier_series(cles, ecophysio=True):
     """
     Retire des résultats affichés les séries dont les données ont changé.
 
     Les tableaux de synthèse réunissent toutes les séries : on n'en retire
     que les lignes devenues fausses, pour ne pas faire recalculer les autres.
+
+    `ecophysio=False` épargne l'étape 5, qui ne dépend pas de la fenêtre.
     """
 
     cles = set(cles)
@@ -85,7 +87,14 @@ def oublier_series(cles):
     # Refaite d'un clic, et ses courbes ne se retirent pas une à une.
     oublier("e2_table", "e2_figure", "e2_vides")
 
-    for cle in ("e4_recap", "e5_recap", "e6_qualite", "e7_dates"):
+    tableaux = ["e4_recap", "e6_qualite", "e7_dates"]
+    messages = ["e4_message", "e6_message", "e7_message"]
+
+    if ecophysio:
+        tableaux.append("e5_recap")
+        messages.append("e5_message")
+
+    for cle in tableaux:
 
         table = rappeler(cle)
 
@@ -99,7 +108,7 @@ def oublier_series(cles):
         else:
             oublier(cle)
 
-    oublier("e4_message", "e5_message", "e6_message", "e7_message")
+    oublier(*messages)
 
     for cle in ("e7_alertes", "e7_exclusions"):
         retenir(cle, [a for a in rappeler(cle, [])
