@@ -211,7 +211,9 @@ def compute_daily_values(data, names, frequence='24h', shift=0, return_hours=Fal
             hour_max = []
 
             for t in daily_df.index:
-                window = series.loc[t:t + pd.Timedelta(frequence) - pd.Timedelta("1s")]
+                # Sans dropna, un seul jour sans mesure fait échouer idxmin,
+                # et avec lui le calcul de toute la série.
+                window = series.loc[t:t + pd.Timedelta(frequence) - pd.Timedelta("1s")].dropna()
                 if len(window) == 0:
                     hour_min.append(np.nan)
                     hour_max.append(np.nan)
@@ -291,7 +293,9 @@ def compute_daily_cycle_metrics(time, values):
 
     for date, group in df.groupby("date"):
 
-        if len(group) < 2:
+        # Des lignes vides ne sont pas des mesures : idxmin échoue sur un jour
+        # qui n'a que des NaN.
+        if group["value"].count() < 2:
             continue
 
         # Minimum journalier
@@ -456,4 +460,4 @@ def plot_correlation(
 
     fig.tight_layout()
 
-    return fig, correlation
+    return fig, correlation

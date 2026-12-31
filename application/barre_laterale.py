@@ -15,6 +15,7 @@ C'est cette séparation qui permet de calculer douze séries une fois et de
 n'en regarder que trois, puis de changer d'avis sans attendre.
 """
 
+from html import escape
 from pathlib import Path
 
 import streamlit as st
@@ -62,9 +63,9 @@ def _ligne_serie(serie, teinte, session):
             f"<span style='display:inline-block;width:9px;height:9px;"
             f"border-radius:50%;background:{teinte};margin-right:7px'></span>"
             f"<span style='font-weight:600;font-size:0.9rem'>"
-            f"{serie.colonne}</span>{marque}"
+            f"{escape(str(serie.colonne))}</span>{marque}"
             f"<br><span style='color:#6B736D;font-size:0.72rem;"
-            f"padding-left:16px'>{Path(serie.chemin).stem}</span></div>",
+            f"padding-left:16px'>{escape(Path(serie.chemin).stem)}</span></div>",
             unsafe_allow_html=True,
         )
 

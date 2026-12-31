@@ -14,12 +14,18 @@ panneau le signale ; la bonne réponse est d'élargir la fenêtre à l'étape 2,
 non d'augmenter la marge de bord, qui ne ferait que décaler la réponse.
 """
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
 import etat
 import plot_plotly as tracer
+from growth import (
+    couper_aux_annees,
+    courbe_rapportee,
+    dater_croissance,
+    ecart_en_jours,
+    taux_par_annee,
+)
 
 
 def afficher():
@@ -76,8 +82,7 @@ def _reglages(ajustees):
     seuil_fin = c2.slider(
         "Seuil de fin", min_value=0.5, max_value=1.0, value=0.95, step=0.01,
         key="e7_seuil_fin",
-        help="Fraction du maximum atteinte : n'a de sens que sur une série "
-             "normalisée.",
+        help="Part de la croissance de l'année atteinte à la fin.",
     )
 
     jour_min = c3.slider("Jour minimal", min_value=1, max_value=365,
@@ -97,7 +102,7 @@ def _reglages(ajustees):
         debut_manuel = g.date_input("Début", value=None, key="e7_debut")
         fin_manuel = d.date_input("Fin", value=None, key="e7_fin")
 
-    # Le seuil de fin compare la courbe à une fraction de 1 : cela n'a de
+    # L'ancienne méthode compare la courbe à une fraction de 1 : cela n'a de
     # sens que sur une série divisée par son maximum.
     non_normalisees = [s.cle for s in ajustees if not s.normalisee]
 
@@ -105,9 +110,8 @@ def _reglages(ajustees):
         st.warning(
             "Le lissage n'a pas été normalisé pour "
             + ", ".join(f"`{c}`" for c in non_normalisees)
-            + ". Le seuil de fin compare la courbe à une fraction de 1, il "
-              "n'a donc pas de sens ici. Recochez la normalisation à "
-              "l'étape 6.",
+            + " : les dates de l'ancienne méthode n'y seront pas calculées. "
+              "Recochez la normalisation à l'étape 6 pour comparer.",
             icon=":material/warning:",
         )
 
@@ -130,12 +134,13 @@ def _dates_dune_serie(serie, reglages):
     Dates de début et de fin d'une série, depuis son ajustement GAM.
     """
 
-    ajustement = serie.ajustement
-
-    index = pd.DatetimeIndex(ajustement["x"])
-    lisse = ajustement["smoothed"]
-    valeurs = pd.Series(lisse, index=index)
-    annees = sorted(index.year.unique())
+    dater_croissance(
+        serie,
+        start_threshold=reglages["seuil_debut"],
+        stop_threshold=reglages["seuil_fin"],
+        DOY_start_min=reglages["jour_min"],
+        edge_margin_days=reglages["marge"],
+    )
 
     if reglages["manuel"]:
 
@@ -145,27 +150,13 @@ def _dates_dune_serie(serie, reglages):
 
         an = pd.Timestamp(reglages["debut_manuel"]).year
 
-        dates = {an: {
+        serie.dates_croissance = {an: {
             "start": pd.Timestamp(reglages["debut_manuel"]).dayofyear,
             "stop": pd.Timestamp(reglages["fin_manuel"]).dayofyear,
         }}
 
-    else:
-        dates = serie.dataset.get_growth_start_stop_pygam(
-            daily_data=valeurs,
-            y_pred=lisse,
-            years=annees,
-            start_threshold=reglages["seuil_debut"],
-            stop_threshold=reglages["seuil_fin"],
-            DOY_start_min=reglages["jour_min"],
-            edge_margin_days=reglages["marge"],
-        )
-
-    serie.dates_croissance = dates
-
-    serie.resume_croissance = serie.dataset.growth_rate_summary_pygam(
-        daily_data=valeurs, y_pred=lisse, years=annees,
-    )
+        # Des dates saisies ne dépendent d'aucune normalisation.
+        serie.dates_croissance_ancienne = None
 
 
 def _alertes_de_bord(serie):
@@ -216,6 +207,7 @@ def _calculer(session, ajustees, reglages):
 
         except Exception as erreur:
             serie.dates_croissance = None
+            serie.dates_croissance_ancienne = None
             refus.append(f"**{serie.cle}** : {erreur}")
             continue
 
@@ -225,16 +217,21 @@ def _calculer(session, ajustees, reglages):
 
             debut = _en_date(an, bornes.get("start"))
             fin = _en_date(an, bornes.get("stop"))
+            avant = (serie.dates_croissance_ancienne or {}).get(an, {})
 
             lignes.append({
                 "Série": serie.cle,
                 "Année": an,
                 "Début": debut,
-                "Jour de début": bornes.get("start"),
+                "Ancien début": _en_date(an, avant.get("start")),
+                "Écart début (j)": ecart_en_jours(serie, an, "start"),
                 "Fin": fin,
-                "Jour de fin": bornes.get("stop"),
+                "Ancienne fin": _en_date(an, avant.get("stop")),
+                "Écart fin (j)": ecart_en_jours(serie, an, "stop"),
                 "Durée (j)": ((fin - debut).days
                               if debut and fin else None),
+                "Jour de début": bornes.get("start"),
+                "Jour de fin": bornes.get("stop"),
             })
 
     barre.empty()
@@ -275,6 +272,14 @@ def _montrer(session):
 
     st.subheader("Dates de croissance, toutes séries")
     st.dataframe(dates, width="stretch", hide_index=True)
+    st.caption(
+        "**Début** et **Fin** rapportent chaque année à son amplitude : 0 est "
+        "le minimum de l'année, 1 son maximum. **Ancien début** et "
+        "**Ancienne fin** divisent la série par son maximum, comme les "
+        "versions précédentes ; elles dépendent du zéro du capteur et "
+        "servent à comparer avec des résultats antérieurs. L'écart est la "
+        "nouvelle date moins l'ancienne."
+    )
 
     for alerte in etat.rappeler("e7_alertes", []):
         st.warning(
@@ -301,16 +306,15 @@ def _montrer(session):
 
         st.subheader(serie.cle)
 
-        index = pd.DatetimeIndex(serie.ajustement["x"])
-        lisse = serie.ajustement["smoothed"]
+        courbe = courbe_rapportee(serie)
 
         st.plotly_chart(
             tracer.dates_croissance(
-                pd.Series(lisse, index=index),
+                couper_aux_annees(courbe),
                 serie.dates_croissance,
-                ylabel=("Variation normalisée" if serie.normalisee
-                        else "Variation"),
+                ylabel="Part de l'amplitude de l'année",
                 teinte=teintes[serie.cle],
+                anciennes=serie.dates_croissance_ancienne,
             ),
             width="stretch", config={"displaylogo": False},
             key=f"e7_dates_{serie.cle}",
@@ -318,7 +322,7 @@ def _montrer(session):
 
         st.plotly_chart(
             tracer.courbe_taux(
-                pd.Series(np.gradient(lisse), index=index),
+                taux_par_annee(courbe),
                 teinte=teintes[serie.cle],
             ),
             width="stretch", config={"displaylogo": False},

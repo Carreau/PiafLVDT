@@ -9,9 +9,9 @@ D'où le second bouton, « Retracer sans recalculer » : les ajustements
 restent en mémoire, et changer les séries affichées ne doit pas les refaire.
 C'est tout l'intérêt de séparer ce que l'on calcule de ce que l'on regarde.
 
-**Garder la normalisation cochée** si l'on veut les dates de l'étape 7 : le
-seuil de fin y compare la courbe à une fraction de 1, ce qui n'a de sens que
-sur une série divisée par son maximum.
+**Garder la normalisation cochée** si l'on veut comparer, à l'étape 7, avec
+les dates de l'ancienne méthode. Les dates par défaut rapportent chaque année
+à son amplitude et n'en dépendent pas.
 """
 
 import numpy as np
@@ -70,13 +70,14 @@ def _reglages(session):
     with c2:
         normaliser = st.checkbox(
             "Normaliser par le maximum", value=True, key="e6_normaliser",
-            help="Requis pour les dates de l'étape 7.",
+            help="Requis pour comparer aux dates de l'ancienne méthode, à "
+                 "l'étape 7. Les dates par défaut n'en dépendent pas.",
         )
 
         if not normaliser:
             st.warning(
-                "Sans normalisation, les dates de fin de l'étape 7 seront "
-                "absurdes.", icon=":material/warning:",
+                "Sans normalisation, l'étape 7 ne donnera pas les dates de "
+                "l'ancienne méthode.", icon=":material/warning:",
             )
 
     annees = sorted({an
@@ -119,6 +120,12 @@ def _ajuster(serie, session, reglages):
     Ajuste le modèle d'une série et range le résultat sur elle.
     """
 
+    # Les dates de l'étape 7 viennent de l'ajustement qu'on remplace. Les
+    # garder les ferait tracer sur la nouvelle courbe, et exporter.
+    serie.dates_croissance = None
+    serie.dates_croissance_ancienne = None
+    serie.resume_croissance = None
+
     medianes = serie.medianes_journalieres(session.date_debut,
                                            session.date_fin)
 
@@ -154,6 +161,8 @@ def _ajuster_toutes(session, reglages):
     retenues = session.series_selectionnees()
 
     faits, refus = [], []
+
+    etat.oublier("e7_dates", "e7_alertes", "e7_message")
 
     with st.status(f"Ajustement de {len(retenues)} modèle(s)…",
                    expanded=True) as statut:

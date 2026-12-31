@@ -77,6 +77,9 @@ class Serie:
 
         # Étape 7
         self.dates_croissance = None
+        # Les mêmes dates, par l'ancienne normalisation (série divisée par
+        # son maximum), le temps de la transition.
+        self.dates_croissance_ancienne = None
         self.resume_croissance = None
 
     # -- accès pratiques ----------------------------------------------------

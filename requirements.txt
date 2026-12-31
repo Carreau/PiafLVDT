@@ -45,5 +45,7 @@ ipympl
 # Streamlit demande pandas < 4 : aucune contrainte du projet n'en souffre.
 # Plotly y remplace matplotlib, car Streamlit n'affiche une figure matplotlib
 # qu'en image fixe — or l'inspection des sauts d'aiguille repose sur le zoom.
-streamlit
+# app.py emploie le paramètre `required` de st.segmented_control, présent en
+# 1.56 et absent en 1.54.
+streamlit>=1.56
 plotly

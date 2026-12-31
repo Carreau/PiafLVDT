@@ -163,8 +163,14 @@ def evaluate_gcv_pygam2(x, y, n_splines=None, year=None):
     x = np.asarray(x)
     y = np.asarray(y)
 
-    # x utilisé par PyGAM
-    x_model = np.arange(len(x))
+    # x utilisé par PyGAM : des jours écoulés, et non des rangs de ligne. Les
+    # jours sans mesure sont absents de la série ; compter les lignes
+    # refermerait le trou, et la croissance qu'il couvre paraîtrait s'être
+    # faite en un jour. Sans trou, les deux reviennent au même.
+    if np.issubdtype(x.dtype, np.datetime64) and len(x):
+        x_model = (x - x[0]) / np.timedelta64(1, "D")
+    else:
+        x_model = np.arange(len(x))
 
     X = x_model.reshape(-1, 1)
 
@@ -296,4 +302,4 @@ def fit_pygam_window(
         "smoothed": yhat,
         "label": "PyGAM (période)",
         "model": gam,
-    }
+    }

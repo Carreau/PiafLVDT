@@ -328,7 +328,9 @@ application/
 ```
 
 Lancement : depuis la racine, `streamlit run app.py`
-(ou `./lancer_application.sh`). `app.py` étant à la racine, Streamlit y lit
+(ou `./lancer_application.sh`, qui définit `PIAFLVDT_LOCAL=1` : sans cette
+variable, la saisie d'un chemin et l'écriture dans un dossier sont masquées,
+pour ne pas ouvrir le disque d'un serveur public). `app.py` étant à la racine, Streamlit y lit
 `.streamlit/config.toml`. C'est aussi l'organisation qu'impose Streamlit
 Community Cloud : `app.py` et `requirements.txt` à la racine du dépôt.
 
@@ -442,11 +444,16 @@ fois, sur le brut. GRO, TWD et la vitesse de croissance héritent de l'unité
 du fichier ; d'où les libellés « unité du fichier » dans l'interface, plutôt
 qu'une unité affirmée à tort.
 
-**La normalisation est requise par l'étape 6.**
-`get_dates_of_growth_start_and_stop_pygam` compare `y_pred` à `stop_threshold`
-(0.95 par défaut), une fraction de 1 : cela n'a de sens que sur une série
-divisée par son maximum (`normalize_daily_series`). Décocher la normalisation à
-l'étape 5 rend les dates de fin absurdes.
+**Deux normalisations, le temps d'une transition.** Les dates par défaut
+(`Serie.dates_croissance`) rapportent chaque année à son amplitude :
+(valeur − minimum) / (maximum − minimum). Les anciennes
+(`Serie.dates_croissance_ancienne`) divisent la série par son maximum et
+dépendent donc du zéro du capteur ; elles sont conservées à l'identique pour
+rester comparables. **Un seul GAM sert aux deux** : `growth.courbe_rapportee`
+change l'échelle du lissage déjà ajusté. `growth.dater_croissance` calcule les
+deux, pour les deux interfaces : ne pas la contourner. La case « Normaliser »
+ne commande plus que les anciennes dates. Une année de moins de 30 jours
+mesurés n'est pas datée. Plan de retrait : `TRANSITION_DATES.md`.
 
 **Artefact de bord du GAM.** Le début de croissance détecté est le premier jour
 où la dérivée dépasse `start_threshold`. Si la fenêtre d'analyse a été tronquée
