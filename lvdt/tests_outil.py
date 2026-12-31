@@ -1753,6 +1753,149 @@ def test_retrait_de_series():
     )
 
 
+def test_tendance_et_fluctuations():
+    """
+    La séparation doit être exacte, et ne rien inventer autour des lacunes.
+
+    Le risque propre à une moyenne glissante est silencieux : une fenêtre de
+    24 h incomplète ne contient que des nuits ou que des après-midi, et une
+    part du cycle journalier passe dans la tendance.
+    """
+
+    print("\nTendance et fluctuations journalières")
+
+    from tendance import (
+        amplitude_journaliere, cycle_moyen, decomposer, decomposer_serie,
+        pour_trace, resumer,
+    )
+
+    resumer_tout = lambda t: resumer(t, t.index[0], t.index[-1])
+
+    # Signal dont on connaît les deux composantes : croissance de 20 par
+    # jour, et un cycle dissymétrique de moyenne nulle.
+    index = pd.date_range("2025-06-01", periods=96 * 20, freq="15min")
+    jours = np.arange(len(index)) / 96
+    phase = 2 * np.pi * jours
+    cycle = 30 * np.sin(phase) + 10 * np.sin(2 * phase)
+    signal = pd.Series(20 * jours + cycle, index=index)
+
+    table = decomposer(signal)
+    resume = resumer_tout(table)
+    ecart = (table["fluctuation"] - cycle).abs().max()
+
+    verifier("un cycle connu est retrouvé",
+             ecart < 0.01, f"écart maximal {ecart:.3f} sur {np.ptp(cycle):.0f}")
+
+    verifier("la variation de la tendance est celle de la croissance",
+             abs(resume["variation"] - 20 * (19 - 1 / 96)) < 0.01,
+             f"{resume['variation']:.1f}")
+
+    verifier("l'amplitude médiane est celle du cycle",
+             abs(resume["amplitude"] - np.ptp(cycle)) < 0.02,
+             f"{resume['amplitude']:.1f} pour {np.ptp(cycle):.1f}")
+
+    verifier("la couverture perd un jour sur vingt, aux deux bouts",
+             abs(resume["couverture"] - 0.95) < 0.002,
+             f"{resume['couverture']:.3f}")
+
+    verifier("le cycle moyen est celui du signal, heure par heure",
+             np.allclose(cycle_moyen(table),
+                         cycle[:96].reshape(24, 4).mean(axis=1), atol=0.02))
+
+    # Des horodatages imparfaits ne sont pas des lacunes.
+    hasard = np.random.default_rng(0)
+    for nom, instants in (
+        ("horodatages flottants",
+         index + pd.to_timedelta(hasard.integers(-1, 2, len(index)), "s")),
+        ("pas de 7 min",
+         pd.date_range("2025-06-01", "2025-06-20 23:55", freq="7min")),
+    ):
+        t = ((instants - index[0]) / pd.Timedelta(days=1)).to_numpy()
+        obtenu = resumer_tout(decomposer(pd.Series(
+            20 * t + 30 * np.sin(2 * np.pi * t)
+            + 10 * np.sin(4 * np.pi * t), index=instants)))
+        verifier(f"{nom} : même amplitude, sans fausse lacune",
+                 abs(obtenu["amplitude"] - np.ptp(cycle)) < 0.2
+                 and obtenu["couverture"] > 0.945,
+                 f"{obtenu['amplitude']:.1f}, {obtenu['couverture']:.3f}")
+
+    # Une lacune de trois jours, sous ses deux formes possibles.
+    lacune = (index >= "2025-06-08") & (index < "2025-06-11")
+    en_nan = decomposer(signal.mask(lacune))
+    en_lignes = decomposer(signal[~lacune])
+
+    verifier("valeurs vides et lignes absentes donnent le même résultat",
+             en_nan.dropna().equals(en_lignes.dropna())
+             and abs(resumer_tout(en_nan)["couverture"]
+                     - resumer_tout(en_lignes)["couverture"]) < 1e-9)
+
+    verifier("la courbe tracée s'interrompt dans les deux cas",
+             pour_trace(en_nan["mesure"]).isna().sum() == 1
+             and pour_trace(en_lignes["mesure"]).isna().sum() == 1)
+
+    etablie = en_nan["tendance"].dropna()
+    verifier("aucune tendance dans la lacune ni à moins de 12 h d'elle",
+             etablie.loc["2025-06-07 12:00":"2025-06-11 11:30"].empty
+             and not etablie.loc["2025-06-07"].empty
+             and not etablie.loc["2025-06-11"].empty)
+
+    verifier("là où elle est donnée, la lacune ne l'a pas changée",
+             np.allclose(etablie, table["tendance"].reindex(etablie.index)))
+
+    verifier("un jour entamé par la lacune n'a pas d'amplitude",
+             amplitude_journaliere(en_nan).loc["2025-06-07":"2025-06-11"]
+             .empty and len(amplitude_journaliere(en_nan)) == 20 - 2 - 5)
+
+    # Une lacune courte est franchie, sans fabriquer de mesure.
+    courte = (index >= "2025-06-08 10:00") & (index < "2025-06-08 11:45")
+    franchie = decomposer(signal.mask(courte))
+
+    verifier("une lacune de 2 h n'interrompt pas la tendance",
+             franchie["tendance"][~courte].notna().sum()
+             == table["tendance"][~courte].notna().sum())
+
+    verifier("mais la fluctuation y reste vide",
+             franchie["fluctuation"][courte].isna().all())
+
+    limite = (index >= "2025-06-08 10:00") & (index < "2025-06-08 12:00")
+    verifier("au-delà de 2 h, elle l'interrompt",
+             decomposer(signal.mask(limite))["tendance"].isna().sum()
+             > table["tendance"].isna().sum() + 48)
+
+    for nom, valeurs in (
+        ("une mesure par jour", signal.resample("D").mean()),
+        ("une série de moins de 24 h", signal.iloc[:50]),
+    ):
+        try:
+            decomposer(valeurs)
+            refuse = False
+        except ValueError:
+            refuse = True
+        verifier(f"{nom} : refus en clair", refuse)
+
+    # Sur de vraies mesures : même tendance que la référence, donc que GRO
+    # et TWD.
+    session = charger()
+    serie = next(iter(session.series.values()))
+    reelle = decomposer_serie(serie)
+    reference = serie.dataset.get_series(serie.colonne)
+    etablie = reelle["tendance"].dropna()
+
+    verifier("mesure = tendance + fluctuation",
+             np.allclose(
+                 (reelle["tendance"] + reelle["fluctuation"]).dropna(),
+                 reelle["mesure"].reindex(
+                     reelle["fluctuation"].dropna().index)))
+
+    # `dendro` moyenne 96 points, donc une fenêtre décalée d'un demi-pas : on
+    # tolère ce que la tendance parcourt en un pas.
+    ecart = (etablie
+             - (reference.GRO() - reference.TWD()).reindex(etablie.index))
+    verifier("la tendance est celle de dendro, soit GRO − TWD, au pas près",
+             ecart.abs().max() <= etablie.diff().abs().max(),
+             f"écart maximal {ecart.abs().max():.2f}")
+
+
 def test_parcours_complet():
     """
     Les huit panneaux doivent s'enchaîner sans erreur, jusqu'à l'export.
@@ -1949,6 +2092,7 @@ def principal():
         test_pas_de_temps_par_serie,
         test_calcul_et_affichage_separes,
         test_retrait_de_series,
+        test_tendance_et_fluctuations,
         test_parcours_complet,
         test_parcours_multiseries,
     ):

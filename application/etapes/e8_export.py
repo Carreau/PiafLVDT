@@ -64,6 +64,8 @@ def _choix():
         "ecophysio": c2.checkbox(
             "Indicateurs écophysiologiques (GRO, TWD, TREX, Ω)",
             value=False, key="e8_ecophysio"),
+        "tendance": c1.checkbox("Tendance et fluctuations journalières",
+                                value=False, key="e8_tendance"),
         "dates": c2.checkbox("Dates de croissance", value=True,
                              key="e8_dates"),
     }
@@ -135,6 +137,16 @@ def _preparer(session, quoi):
             else:
                 fichiers[f"{prefixe}_ecophysiologie.csv"] = _csv(
                     serie.ecophysio
+                )
+
+        if quoi.get("tendance"):
+            if serie.tendance is None:
+                manques.append(f"**{serie.cle}** : tendance et fluctuations "
+                               "non calculées (étape « Tendance et "
+                               "fluctuations »)")
+            else:
+                fichiers[f"{prefixe}_tendance_fluctuations.csv"] = _csv(
+                    serie.tendance
                 )
 
         if quoi["dates"]:

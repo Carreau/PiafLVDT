@@ -82,6 +82,7 @@ ETAPES = [
     "5 · Écophysiologie",
     "6 · Lissage GAM",
     "7 · Taux et dates",
+    "Tendance et fluctuations",
     "8 · Export",
 ]
 

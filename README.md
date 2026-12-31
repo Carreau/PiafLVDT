@@ -52,13 +52,23 @@ passe de l'une à l'autre sans rien perdre.
 |---|---|---|
 | Pour qui | l'usage courant | la référence, et pour aller plus loin |
 | Lancement | `./lancer_application.sh` | `jupyter lab` |
-| Navigation | une barre latérale et huit onglets | huit cellules à dérouler |
+| Navigation | une barre latérale et neuf onglets | huit cellules à dérouler |
 | Graphiques | Plotly : zoom, survol, légende cliquable | matplotlib + `ipympl` |
 | Écrire du Python | non | oui, dans une cellule |
 
 **Commencez par l'interface web.** Le notebook reste la version validée par
 l'équipe ; il garde son intérêt pour qui veut ajouter une cellule de Python et
 travailler directement sur les objets du projet.
+
+### Tendance et fluctuations journalières
+
+L'interface web a une étape de plus, facultative. Elle sépare chaque série en
+deux courbes dont la somme redonne la mesure : la **tendance**, moyenne
+glissante centrée sur 24 h, et la **fluctuation journalière**, le gonflement et
+la contraction du tronc autour d'elle. La tendance est celle de Feuer et al.
+(2025), déjà utilisée pour GRO et TWD. Elle n'est pas donnée à moins de douze
+heures d'une lacune de plus de deux heures ni des bouts de la série, où le cycle journalier ne
+s'annulerait pas.
 
 ## Installation
 
@@ -187,6 +197,8 @@ Avant chaque commit, un coup d'œil à `git status --short` et
 | `lvdt/DendroDataset.py` | l'API, point d'entrée du traitement |
 | `lvdt/series.py` | ce qu'est une série ; partagé par les deux interfaces |
 | `lvdt/indicateurs.py` | catalogues des variables et des indicateurs, et leur calcul ; partagés |
+| `lvdt/tendance.py` | séparation de la tendance et des fluctuations journalières |
+| `lvdt/plot_tendance.py` | ses figures Plotly |
 | `lvdt/dendro.py` | indicateurs de Feuer et al. (2025), code tiers |
 | `lvdt/plot_utils.py` | figures matplotlib, pour le notebook |
 | `lvdt/plot_plotly.py` | figures Plotly, pour l'interface web |
