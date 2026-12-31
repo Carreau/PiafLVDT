@@ -74,10 +74,12 @@ def _inspecter(session):
             help="Les dossiers data/, data2/ et data_fruitiers/ du projet.",
         )
 
+        # En local seulement : sur un serveur, ce champ donnerait à lire les
+        # fichiers du serveur.
         saisi = st.text_input(
             "Ou un chemin complet",
             placeholder="/chemin/vers/mesures.csv",
-        )
+        ) if acces_fichiers.acces_local() else ""
 
     with droite:
         deposes = st.file_uploader(
@@ -96,15 +98,18 @@ def _inspecter(session):
     if saisi.strip():
         chemins.append(Path(saisi.strip()))
 
-    for depose in deposes or []:
-        chemins.append(acces_fichiers.enregistrer_televersement(depose))
+    refus = []
 
-    if not chemins:
+    for depose in deposes or []:
+        try:
+            chemins.append(acces_fichiers.enregistrer_televersement(depose))
+        except (ValueError, OSError) as erreur:
+            refus.append(f"téléversement : {erreur}")
+
+    if not chemins and not refus:
         etat.retenir("e1_message",
                      ("attention", "Aucun fichier choisi à inspecter."))
         st.rerun()
-
-    refus = []
 
     with st.spinner("Lecture des en-têtes…"):
 

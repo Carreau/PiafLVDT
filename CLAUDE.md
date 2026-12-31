@@ -328,7 +328,9 @@ application/
 ```
 
 Lancement : depuis la racine, `streamlit run app.py`
-(ou `./lancer_application.sh`). `app.py` étant à la racine, Streamlit y lit
+(ou `./lancer_application.sh`, qui définit `PIAFLVDT_LOCAL=1` : sans cette
+variable, la saisie d'un chemin et l'écriture dans un dossier sont masquées,
+pour ne pas ouvrir le disque d'un serveur public). `app.py` étant à la racine, Streamlit y lit
 `.streamlit/config.toml`. C'est aussi l'organisation qu'impose Streamlit
 Community Cloud : `app.py` et `requirements.txt` à la racine du dépôt.
 

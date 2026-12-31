@@ -25,11 +25,15 @@ Les tests portent sur ce qui peut casser en silence :
 
 import contextlib
 import io
+import os
 import re
 import sys
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
+
+# Les tests éprouvent l'usage local ; `test_acces_au_disque` éprouve l'autre.
+os.environ["PIAFLVDT_LOCAL"] = "1"
 
 
 DOSSIER = Path(__file__).resolve().parent
@@ -760,6 +764,61 @@ def test_export():
              f"{len(ecrits)} écrit(s)")
 
 
+def test_acces_au_disque():
+    """
+    Sur un serveur, un visiteur ne doit atteindre que son dossier de dépôt.
+    """
+
+    print("\nAccès au disque")
+
+    import acces_fichiers
+    import streamlit as st
+
+    class Depose:
+
+        def __init__(self, nom, contenu):
+            self.name, self.contenu = nom, contenu
+
+        def getbuffer(self):
+            return self.contenu
+
+    depot = acces_fichiers._dossier_depot().resolve()
+
+    for nom in ("../fuite.csv", "/tmp/fuite.csv", "..\\fuite.csv"):
+        ecrit = acces_fichiers.enregistrer_televersement(Depose(nom, b"x"))
+        verifier(f"« {nom} » reste dans le dossier de dépôt",
+                 ecrit.resolve() == depot / "fuite.csv", str(ecrit))
+
+    # Une autre session : même nom de fichier, autre dossier.
+    premier = acces_fichiers.enregistrer_televersement(
+        Depose("mesures.csv", b"A"))
+    gardee = st.session_state.pop(acces_fichiers._CLE_DEPOT)
+    second = acces_fichiers.enregistrer_televersement(
+        Depose("mesures.csv", b"B"))
+
+    verifier("deux sessions ne partagent pas leurs fichiers",
+             premier != second and premier.read_bytes() == b"A")
+
+    gardee.cleanup()
+    st.session_state.pop(acces_fichiers._CLE_DEPOT).cleanup()
+
+    # Sans PIAFLVDT_LOCAL, ni chemin saisi ni écriture sur disque.
+    local = os.environ.pop("PIAFLVDT_LOCAL", None)
+
+    try:
+        at = demarrer()
+        verifier("aucun champ de chemin hors usage local",
+                 not [t for t in at.text_input if "chemin" in t.label])
+
+        at = aller_a(charger(inspecter(at)), "8 · Export")
+        verifier("aucune écriture sur disque hors usage local",
+                 not [b for b in at.button if "Écrire" in b.label]
+                 and not at.exception)
+    finally:
+        if local is not None:
+            os.environ["PIAFLVDT_LOCAL"] = local
+
+
 def test_tableaux_de_definitions():
     """
     Les modes de calcul doivent être lisibles en entier.
@@ -899,6 +958,7 @@ def principal():
         test_lissage_et_retrace,
         test_dates_de_croissance,
         test_export,
+        test_acces_au_disque,
         test_tableaux_de_definitions,
         test_metier_reste_neutre,
         test_catalogues_partages,

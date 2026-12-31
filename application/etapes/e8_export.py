@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import acces_fichiers
 import etat
 
 
@@ -50,7 +51,10 @@ def afficher():
         return
 
     _telecharger(fichiers)
-    _ecrire_sur_disque(fichiers)
+
+    # Sur un serveur, n'importe quel visiteur écrirait sur son disque.
+    if acces_fichiers.acces_local():
+        _ecrire_sur_disque(fichiers)
 
 
 def _choix():
