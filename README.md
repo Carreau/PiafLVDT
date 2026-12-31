@@ -192,6 +192,7 @@ Avant chaque commit, un coup d'œil à `git status --short` et
 | `lvdt/plot_plotly.py` | figures Plotly, pour l'interface web |
 | `data/` | jeux de données d'exemple |
 | `GUIDE_INSTALLATION_ENVIRONNEMENT.md` | installation détaillée |
+| `TRANSITION_DATES.md` | dates de croissance : nouvelle méthode, ancienne méthode et plan de passage |
 | `CLAUDE.md` | notes de développement : architecture et pièges connus |
 
 `Documentation_outil_python_dendrometrie.docx` est la documentation

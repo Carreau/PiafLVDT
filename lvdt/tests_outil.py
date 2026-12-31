@@ -1792,6 +1792,81 @@ def test_trous_dans_les_mesures():
              len(cycle) == 4)
 
 
+def test_deux_normalisations():
+    """
+    Les dates par défaut ignorent le zéro du capteur ; les anciennes sont
+    rendues telles qu'elles étaient.
+    """
+
+    print("\nNormalisation des dates de croissance")
+
+    from types import SimpleNamespace
+
+    from gcv_pygam import evaluate_gcv_pygam2
+    from growth import (
+        dater_croissance,
+        get_dates_of_growth_start_and_stop_pygam,
+        normalize_daily_series,
+    )
+
+    seuils = dict(start_threshold=0.005, stop_threshold=0.95,
+                  DOY_start_min=80, edge_margin_days=0)
+
+    def dater(mesures):
+        normalisees = normalize_daily_series(mesures)
+        serie = SimpleNamespace(
+            serie_journaliere=mesures, normalisee=True,
+            ajustement=evaluate_gcv_pygam2(
+                normalisees.index, normalisees.values),
+        )
+        dater_croissance(serie, **seuils)
+        return serie
+
+    # Une saison de 3 000 µm, puis la même l'année suivante.
+    jours = pd.date_range("2025-01-01", "2026-12-31", freq="D")
+    saison = 3000 / (1 + np.exp(-(jours.day_of_year.to_numpy() - 170) / 16))
+    deux = pd.Series(saison + 3000.0 * (jours.year - 2025), index=jours)
+    une = deux.loc["2025"]
+
+    par_zero = {z: dater(une + z) for z in (0, 10000, -5000)}
+    fins = {z: s.dates_croissance[2025] for z, s in par_zero.items()}
+
+    # Fin vraie : 170 + 16 ln(19), soit le jour 217.
+    verifier("les dates ne dépendent pas du zéro du capteur",
+             len({(int(d["start"]), int(d["stop"]))
+                  for d in fins.values()}) == 1
+             and abs(int(fins[0]["stop"]) - 217) <= 2, str(fins))
+
+    annees = dater(deux).dates_croissance
+
+    verifier("deux saisons identiques donnent les mêmes dates",
+             all(annees[2025][b] is not None and annees[2026][b] is not None
+                 and abs(int(annees[2025][b]) - int(annees[2026][b])) <= 5
+                 for b in ("start", "stop")), str(annees))
+
+    # L'ancienne méthode, recalculée comme elle l'était.
+    temoin = par_zero[10000]
+    lisse = temoin.ajustement["smoothed"]
+    attendu = get_dates_of_growth_start_and_stop_pygam(
+        pd.Series(lisse, index=une.index), lisse, [2025], **seuils)
+
+    verifier("les anciennes dates sont inchangées",
+             temoin.dates_croissance_ancienne == attendu
+             and attendu != temoin.dates_croissance, str(attendu))
+
+    # Quinze jours de janvier 2026 ne font pas une saison.
+    courte = dater(deux.loc[:"2026-01-15"])
+
+    verifier("une année de quelques jours n'est pas étirée en saison",
+             courte.dates_croissance[2026] == {"start": None, "stop": None}
+             and list(courte.resume_croissance["Year"]) == [2025])
+
+    plate = dater(pd.Series(5.0, index=une.index))
+
+    verifier("une série plate n'a pas de date, et n'échoue pas",
+             plate.dates_croissance == {2025: {"start": None, "stop": None}})
+
+
 def test_mesures_hors_grille():
     """
     Un enregistreur redémarré à une autre minute garde ses mesures.
@@ -2010,6 +2085,7 @@ def principal():
         test_calcul_et_affichage_separes,
         test_retrait_de_series,
         test_trous_dans_les_mesures,
+        test_deux_normalisations,
         test_mesures_hors_grille,
         test_parcours_complet,
         test_parcours_multiseries,

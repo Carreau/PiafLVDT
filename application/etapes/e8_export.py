@@ -90,12 +90,20 @@ def _dates_en_tableau(serie):
 
     La première colonne s'appelle `year` et non `name` : la branche GAM
     produit un dictionnaire indexé par année.
+
+    Les colonnes `_ancienne` portent les dates de l'ancienne normalisation,
+    pour raccorder ce fichier aux exports antérieurs. Vides pour des dates
+    saisies à la main ou un lissage non normalisé.
     """
+
+    anciennes = serie.dates_croissance_ancienne or {}
 
     return pd.DataFrame([
         {"year": an,
          "start": bornes.get("start"),
-         "stop": bornes.get("stop")}
+         "stop": bornes.get("stop"),
+         "start_ancienne": anciennes.get(an, {}).get("start"),
+         "stop_ancienne": anciennes.get(an, {}).get("stop")}
         for an, bornes in serie.dates_croissance.items()
     ])
 

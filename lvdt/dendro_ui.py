@@ -25,7 +25,13 @@ from IPython.display import display, clear_output
 
 from catalogue import apercu_fichier, cle_serie, lire_colonnes
 from DendroDataset import DendroDataset
-from growth import derivee_par_jour
+from growth import (
+    couper_aux_annees,
+    courbe_rapportee,
+    dater_croissance,
+    ecart_en_jours,
+    taux_par_annee,
+)
 from plot_utils import plot_overlay
 
 
@@ -2293,6 +2299,11 @@ def panneau_lissage(session):
         Ajuste le modèle sur une série et range le résultat sur elle.
         """
 
+        # Les dates du panneau 7 viennent de l'ajustement qu'on remplace.
+        serie.dates_croissance = None
+        serie.dates_croissance_ancienne = None
+        serie.resume_croissance = None
+
         medianes = serie.medianes_journalieres(
             session.date_debut, session.date_fin
         )
@@ -2475,7 +2486,7 @@ def panneau_lissage(session):
         "retenue au panneau 2. C'est l'étape la plus lente : quelques "
         "secondes par série. « Retracer sans recalculer » permet ensuite de "
         "changer les séries montrées sans repayer ce calcul. "
-        "Laissez la normalisation cochée si vous voulez les dates de "
+        "Laissez la normalisation cochée pour comparer avec les anciennes dates de "
         "croissance.",
         [auto_splines, n_splines, normaliser,
          widgets.HBox([annee, actualiser]), affichage],
@@ -2588,14 +2599,13 @@ def panneau_croissance(session):
         ajustement GAM. Range le résultat sur la série.
         """
 
-        ajustement = serie.ajustement
-
-        index = pd.DatetimeIndex(ajustement["x"])
-        lisse = ajustement["smoothed"]
-
-        valeurs = pd.Series(lisse, index=index)
-
-        annees = sorted(index.year.unique())
+        dater_croissance(
+            serie,
+            start_threshold=seuil_debut.value,
+            stop_threshold=seuil_fin.value,
+            DOY_start_min=jour_min.value,
+            edge_margin_days=marge.value,
+        )
 
         if manuel.value:
 
@@ -2607,30 +2617,13 @@ def panneau_croissance(session):
 
             an = pd.Timestamp(debut_manuel.value).year
 
-            dates = {an: {
+            serie.dates_croissance = {an: {
                 "start": pd.Timestamp(debut_manuel.value).dayofyear,
                 "stop": pd.Timestamp(fin_manuel.value).dayofyear,
             }}
 
-        else:
-
-            dates = serie.dataset.get_growth_start_stop_pygam(
-                daily_data=valeurs,
-                y_pred=lisse,
-                years=annees,
-                start_threshold=seuil_debut.value,
-                stop_threshold=seuil_fin.value,
-                DOY_start_min=jour_min.value,
-                edge_margin_days=marge.value,
-            )
-
-        serie.dates_croissance = dates
-
-        serie.resume_croissance = serie.dataset.growth_rate_summary_pygam(
-            daily_data=valeurs,
-            y_pred=lisse,
-            years=annees,
-        )
+            # Des dates saisies ne dépendent d'aucune normalisation.
+            serie.dates_croissance_ancienne = None
 
     def _signaler_bord(serie):
         """
@@ -2674,14 +2667,11 @@ def panneau_croissance(session):
         dates détectées.
         """
 
-        index = pd.DatetimeIndex(serie.ajustement["x"])
-        lisse = serie.ajustement["smoothed"]
-
-        valeurs = pd.Series(lisse, index=index)
+        valeurs = courbe_rapportee(serie)
 
         # -- courbe du taux de croissance -------------------------------
         figure = serie.dataset.plot_rate_curve(
-            pd.Series(derivee_par_jour(lisse, index), index=index),
+            taux_par_annee(valeurs),
             ylabel="Taux de croissance par jour",
             title=f"{serie.cle} — dérivée du lissage GAM",
         )
@@ -2693,7 +2683,9 @@ def panneau_croissance(session):
         # -- graphe de synthèse ------------------------------------------
         figure, axe = plt.subplots(figsize=(15, 5))
 
-        axe.plot(valeurs.index, valeurs.values, linewidth=1.4,
+        trace = couper_aux_annees(valeurs)
+
+        axe.plot(trace.index, trace.values, linewidth=1.4,
                  label="Lissage GAM")
 
         premier = True
@@ -2718,10 +2710,24 @@ def panneau_croissance(session):
 
             premier = False
 
+        # Les dates de l'ancienne normalisation, là où elles diffèrent.
+        legende = "Ancienne méthode"
+
+        for an, bornes in (serie.dates_croissance_ancienne or {}).items():
+            for borne in ("start", "stop"):
+                if (bornes[borne] is None
+                        or ecart_en_jours(serie, an, borne) == 0):
+                    continue
+                axe.axvline(
+                    pd.Timestamp(f"{an}-01-01")
+                    + pd.Timedelta(days=int(bornes[borne]) - 1),
+                    color="#6B736D", linestyle=":", linewidth=1.4,
+                    label=legende,
+                )
+                legende = None
+
         axe.set_xlabel("Date")
-        axe.set_ylabel(
-            "Variation normalisée" if serie.normalisee else "Variation"
-        )
+        axe.set_ylabel("Part de l'amplitude de l'année")
         axe.set_title(f"{serie.cle} — dates de croissance")
         axe.legend()
         axe.grid(True, alpha=0.3)
@@ -2763,17 +2769,17 @@ def panneau_croissance(session):
             if serie.ajustement is not None
         ]
 
-        # Le seuil de fin compare la courbe à une fraction de 1 : cela n'a de
-        # sens que sur une série divisée par son maximum.
+        # L'ancienne méthode compare la courbe à une fraction de 1 : cela n'a
+        # de sens que sur une série divisée par son maximum.
         non_normalisees = [s.cle for s in retenues if not s.normalisee]
 
         if non_normalisees and not manuel.value:
             _message(
                 sortie,
                 "Le lissage n'a pas été normalisé pour "
-                f"{', '.join(non_normalisees)}. Le seuil de fin compare la "
-                "courbe à une fraction de 1, il n'a donc pas de sens ici. "
-                "Recochez la normalisation au panneau 6.",
+                f"{', '.join(non_normalisees)} : les dates de l'ancienne "
+                "méthode n'y seront pas calculées. Recochez la normalisation "
+                "au panneau 6 pour comparer.",
                 "attention",
             )
 
@@ -2789,10 +2795,12 @@ def panneau_croissance(session):
 
             except Exception as erreur:
                 serie.dates_croissance = None
+                serie.dates_croissance_ancienne = None
                 refus.append(f"{serie.cle} : {erreur}")
                 continue
 
             for an, bornes in serie.dates_croissance.items():
+                avant = (serie.dates_croissance_ancienne or {}).get(an, {})
                 lignes.append({
                     "Série": serie.cle,
                     "Année": an,
@@ -2800,6 +2808,10 @@ def panneau_croissance(session):
                     "Jour de début": bornes["start"],
                     "Fin": _en_date(an, bornes["stop"]),
                     "Jour de fin": bornes["stop"],
+                    "Ancien début": _en_date(an, avant.get("start")),
+                    "Écart début (j)": ecart_en_jours(serie, an, "start"),
+                    "Ancienne fin": _en_date(an, avant.get("stop")),
+                    "Écart fin (j)": ecart_en_jours(serie, an, "stop"),
                 })
 
         if not lignes:
@@ -2856,6 +2868,10 @@ def panneau_croissance(session):
         "Le calcul porte sur toutes les séries ajustées au panneau 6 ; les "
         "dates sont réunies dans un seul tableau, une ligne par série et par "
         "année. "
+        "Chaque année est rapportée à son amplitude. Les colonnes "
+        "« Ancien début » et « Ancienne fin » divisent la série par son "
+        "maximum, comme les versions précédentes, pour comparer avec des "
+        "résultats antérieurs. "
         "La saisie manuelle, si elle est cochée, s'applique à toutes les "
         "séries retenues.",
         [seuil_debut, seuil_fin, jour_min, marge,
@@ -2963,6 +2979,7 @@ def panneau_export(session):
                     str(cible),
                     multiyear=False,
                     file_name=nom,
+                    anciennes=serie.dates_croissance_ancienne,
                 )
                 ecrits.append(cible / nom)
 

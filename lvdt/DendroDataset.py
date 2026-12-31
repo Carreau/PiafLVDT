@@ -1311,14 +1311,16 @@ class DendroDataset:
     growth_dates,
     target_folder,
     multiyear=False,
-    file_name="growth_onset_cessation.csv"
+    file_name="growth_onset_cessation.csv",
+    anciennes=None
     ):
 
         write_start_stop_dates_in_csv(
             growth_dates,
             target_folder,
             multiyear,
-            file_name
+            file_name,
+            anciennes
         )
 
     def export_dict(

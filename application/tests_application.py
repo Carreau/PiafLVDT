@@ -687,6 +687,19 @@ def test_dates_de_croissance():
     verifier("chaque série porte ses dates",
              all(v.dates_croissance is not None for v in s.series.values()))
 
+    verifier("les anciennes dates accompagnent les nouvelles",
+             dates is not None
+             and {"Ancien début", "Ancienne fin", "Écart fin (j)"}
+             <= set(dates.columns)
+             and all(v.dates_croissance_ancienne for v in s.series.values()))
+
+    from etapes import e8_export
+
+    verifier("et sont exportées à côté",
+             all({"start", "stop", "start_ancienne", "stop_ancienne"}
+                 <= set(e8_export._dates_en_tableau(v).columns)
+                 for v in s.series.values()))
+
     # La fenêtre couvre toute la série : le début détecté tombe sur le
     # premier jour analysé, et le garde-fou doit le dire.
     verifier("l'artefact de bord est signalé",
