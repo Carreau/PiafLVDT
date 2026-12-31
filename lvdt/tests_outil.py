@@ -1911,6 +1911,187 @@ def test_parcours_multiseries():
         )
 
 
+def serie_synthetique(periodes=(), jours=200):
+    """
+    Un arbre idéal : 10 µm de croissance par jour et un cycle de 40 µm.
+
+    Tout y est connu d'avance, ce qui permet de vérifier que l'exclusion d'une
+    période ne déforme pas ce qui l'entoure. Les périodes exclues portent des
+    valeurs aberrantes, qui ne doivent transparaître nulle part.
+    """
+
+    index = pd.date_range("2025-03-01", periods=jours * 96, freq="15min")
+    t = np.arange(len(index)) / 96
+
+    valeurs = pd.Series(10 * t + 20 * np.cos(2 * np.pi * t), index=index)
+
+    for periode in periodes:
+        valeurs.loc[periode.debut:periode.borne
+                    - pd.Timedelta(minutes=15)] = 9000
+
+    with silence():
+        dataset = DendroDataset(valeurs.to_frame("A"))
+
+    return ui.Serie("s / A", "s.csv", "A", dataset, "um", "diameter",
+                    exclusions=list(periodes))
+
+
+def test_exclusions_journalieres():
+    """
+    Une journée exclue est absente, et les écarts d'un jour à l'autre ne
+    l'enjambent pas.
+    """
+
+    print("\nExclusions : indicateurs journaliers")
+
+    from exclusions import PeriodeExclue
+    from indicateurs import calculer_journaliers
+
+    periode = PeriodeExclue("2025-05-01", "2025-05-10")
+    voulues = ["max", "amplitude", "SRI", "hour_min"]
+
+    for decalage, attendus in ((0, 10), (6, 11)):
+
+        reference = calculer_journaliers(
+            serie_synthetique(), voulues, [], decalage)
+        table = calculer_journaliers(
+            serie_synthetique([periode]), voulues, [], decalage)
+
+        verifier(f"début à {decalage} h : {attendus} journées écartées",
+                 len(reference) - len(table) == attendus,
+                 f"{len(reference) - len(table)}")
+
+        # La première journée d'après n'a plus de veille : pas de SRI.
+        reste = reference.loc[table.index]
+        sans_veille = table["SRI"].isna() & reste["SRI"].notna()
+
+        verifier(f"début à {decalage} h : pas de SRI par-dessus le trou",
+                 sans_veille.sum() == 1)
+
+        verifier(f"début à {decalage} h : les autres jours sont inchangés",
+                 np.allclose(table[~sans_veille], reste[~sans_veille],
+                             equal_nan=True))
+
+    cycle = calculer_journaliers(serie_synthetique([periode]), [],
+                                 ["Dephasage"])
+
+    verifier("les variables de cycle suivent la même règle",
+             len(cycle) == 190, f"{len(cycle)} jour(s)")
+
+    try:
+        calculer_journaliers(serie_synthetique(
+            [PeriodeExclue("2025-01-01", "2026-01-01")]), voulues, [])
+        verifier("tout exclure est refusé en clair", False)
+    except ValueError as erreur:
+        verifier("tout exclure est refusé en clair",
+                 "exclues" in str(erreur), str(erreur))
+
+
+def test_exclusions_ecophysio():
+    """
+    Les valeurs exclues ne doivent pas déborder sur les indicateurs voisins.
+    """
+
+    print("\nExclusions : écophysiologie")
+
+    from exclusions import PeriodeExclue
+    from indicateurs import calculer_ecophysio
+
+    periode = PeriodeExclue("2025-05-01", "2025-05-10")
+    noms = ["GRO", "TWD", "GRO_rate", "TREX", "omega"]
+
+    reference, _ = calculer_ecophysio(serie_synthetique(), noms, 20)
+    table, refus = calculer_ecophysio(serie_synthetique([periode]), noms, 20)
+
+    verifier("les cinq indicateurs sont calculés", not refus)
+
+    verifier("rien n'est fourni sur la période",
+             table.loc["2025-05-01":"2025-05-10"].isna().all().all())
+
+    for nom, tolerance in (("GRO", 1e-6), ("TWD", 1e-6), ("GRO_rate", 0.05)):
+
+        ecart = (table[nom] - reference[nom]).abs().max()
+
+        verifier(f"{nom} est inchangé hors de la période",
+                 ecart < tolerance, f"écart maximal {ecart:.2g}")
+
+    # L'arbre s'accroît chaque jour : seul le premier jour de la fenêtre, qui
+    # n'a pas de veille, ne compte pas en expansion. Avec n jours mesurables,
+    # Ω vaut donc n / (n + 1), et au moins 9 / 10 ici.
+    milieu = table["omega"].loc["2025-04-20":"2025-05-21"].dropna()
+
+    verifier("Ω ne compte ni les jours exclus, ni le premier d'après",
+             milieu.min() >= 0.9 - 1e-9, f"minimum {milieu.min():.3f}")
+
+    # En bout de série, la vitesse ne doit pas être tirée vers zéro par un
+    # palier fictif.
+    for debut, fin in (("2025-03-01", "2025-03-31"),
+                       ("2025-08-20", "2025-09-30")):
+
+        vitesse = calculer_ecophysio(
+            serie_synthetique([PeriodeExclue(debut, fin)]),
+            ["GRO_rate"], 20)[0]["GRO_rate"].dropna()
+
+        verifier(f"vitesse juste au bord d'une exclusion du {debut}",
+                 vitesse.min() > 9.5, f"minimum {vitesse.min():.2f}")
+
+    # Un capteur aberrant, puis muet : le silence prolonge la période.
+    serie = serie_synthetique([periode])
+    serie.dataset.data.loc["2025-05-11":"2025-05-15"] = np.nan
+
+    twd = calculer_ecophysio(serie, ["TWD"], 20)[0]["TWD"]
+    ecart = (twd - reference["TWD"]).loc["2025-05-17":].abs().max()
+
+    verifier("un trou qui suit l'exclusion ne fausse pas TWD",
+             ecart < 1e-6, f"écart maximal {ecart:.2g}")
+
+
+def test_exclusions_gam():
+    """
+    Un mois exclu ne doit pas devenir un saut d'un jour dans le lissage.
+    """
+
+    print("\nExclusions : lissage GAM")
+
+    from exclusions import PeriodeExclue, ajuster_gam
+
+    periode = PeriodeExclue("2025-05-01", "2025-05-30")
+
+    serie = serie_synthetique([periode])
+    ajustement = ajuster_gam(serie, serie.medianes_journalieres())
+
+    taux = np.gradient(ajustement["smoothed"])
+
+    verifier("la courbe est au pas d'un jour, période comprise",
+             len(ajustement["x"]) == 200, f"{len(ajustement['x'])} jour(s)")
+
+    verifier("le taux de croissance reste celui de l'arbre",
+             np.allclose(taux, 10, atol=0.5),
+             f"de {taux.min():.2f} à {taux.max():.2f} pour 10 attendus")
+
+    # Une période déjà sans mesure ne retire rien, donc ne change rien.
+    vide, temoin = serie_synthetique([periode]), serie_synthetique()
+
+    for s in (vide, temoin):
+        s.dataset.data.loc["2025-05-01":"2025-05-30"] = np.nan
+
+    verifier("exclure des jours sans mesure ne change pas l'ajustement",
+             np.array_equal(
+                 ajuster_gam(vide, vide.medianes_journalieres())["smoothed"],
+                 ajuster_gam(temoin,
+                             temoin.medianes_journalieres())["smoothed"]))
+
+    # Hors exclusion, l'ajustement doit être celui d'avant, à l'identique.
+    serie = serie_synthetique()
+    medianes = serie.medianes_journalieres()
+
+    verifier("sans exclusion, l'ajustement est inchangé",
+             np.array_equal(
+                 ajuster_gam(serie, medianes)["smoothed"],
+                 serie.dataset.evaluate_gcv_pygam2(
+                     x=medianes.index, y=medianes.values)["smoothed"]))
+
+
 # ---------------------------------------------------------------------------
 # Exécution
 # ---------------------------------------------------------------------------
@@ -1951,6 +2132,9 @@ def principal():
         test_retrait_de_series,
         test_parcours_complet,
         test_parcours_multiseries,
+        test_exclusions_journalieres,
+        test_exclusions_ecophysio,
+        test_exclusions_gam,
     ):
         test()
 

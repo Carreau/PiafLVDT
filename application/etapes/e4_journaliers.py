@@ -21,6 +21,7 @@ import streamlit as st
 import composants
 import etat
 import plot_plotly as tracer
+from plot_exclusions import marquer_exclusions
 from indicateurs import (
     ETIQUETTES,
     VARIABLES_CYCLE,
@@ -266,10 +267,12 @@ def _montrer(session):
                 if any(v in t.columns for t in tables.values())]
 
     teintes = etat.teintes()
+    exclusions = {s.cle: s.periodes_exclues() for s in affichees}
 
     for variable, libelle, figure in tracer.par_variable(
         tables, colonnes, etiquettes=ETIQUETTES, teintes=teintes,
     ):
+        marquer_exclusions(figure, exclusions)
         st.subheader(libelle)
         st.plotly_chart(figure, width="stretch",
                         config={"displaylogo": False},

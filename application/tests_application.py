@@ -24,11 +24,14 @@ Les tests portent sur ce qui peut casser en silence :
 """
 
 import contextlib
+import datetime
 import io
+import json
 import re
 import sys
 from pathlib import Path
 
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 
@@ -162,8 +165,8 @@ def test_demarrage():
 
     sans_erreur(at, "au démarrage")
 
-    verifier("les huit étapes sont proposées",
-             at.segmented_control and len(at.segmented_control[0].options) == 8,
+    verifier("les neuf étapes sont proposées",
+             at.segmented_control and len(at.segmented_control[0].options) == 9,
              str(len(at.segmented_control[0].options)) + " étape(s)")
 
     verifier("on arrive sur l'étape des données",
@@ -760,6 +763,194 @@ def test_export():
              f"{len(ecrits)} écrit(s)")
 
 
+def exclure(at, debut, fin, series=()):
+    """
+    Remplit le formulaire de l'étape 3 bis et le valide.
+    """
+
+    [d for d in at.date_input if "Premier" in d.label][0].set_value(debut)
+    [d for d in at.date_input if "Dernier" in d.label][0].set_value(fin)
+    [m for m in at.multiselect if "concernées" in m.label][0].set_value(
+        list(series))
+
+    with silence():
+        bouton(at, "Exclure cette").click().run()
+
+    return at
+
+
+def test_periodes_exclues():
+    """
+    Une exclusion doit périmer les résultats, vider toutes les étapes de
+    calcul, accompagner l'export, et se défaire sans laisser de trace.
+    """
+
+    print("\nPériodes exclues")
+
+    etape = "3 bis · Périodes exclues"
+    debut, fin = datetime.date(2025, 6, 10), datetime.date(2025, 6, 20)
+
+    at = aller_a(charger(inspecter(demarrer())), "4 · Indicateurs journaliers")
+
+    with silence():
+        bouton(at, "Calculer").click().run()
+
+    temoin = session(at).series[SERIES[0]].indicateurs.copy()
+
+    at = exclure(aller_a(at, etape), debut, fin)
+    sans_erreur(at, "à l'exclusion")
+
+    s = session(at)
+
+    verifier("la période vaut pour toutes les séries",
+             all(len(v.periodes_exclues()) == 1 for v in s.series.values()))
+
+    verifier("les résultats d'avant sont oubliés, et l'écran le dit",
+             all(v.indicateurs is None for v in s.series.values())
+             and at.session_state.get("resultat_e4_recap") is None
+             and any("à relancer" in w.value for w in at.warning))
+
+    at = aller_a(at, "2 · Séries et période")
+
+    with silence():
+        bouton(at, "Voir les séries").click().run()
+
+    sans_erreur(at, "à la vue d'ensemble")
+
+    for nom, clic in (("4 · Indicateurs journaliers", "Calculer"),
+                      ("5 · Écophysiologie", "Calculer"),
+                      ("6 · Lissage GAM", "Ajuster"),
+                      ("7 · Taux et dates", "Calculer les dates")):
+
+        at = aller_a(at, nom)
+
+        with silence():
+            bouton(at, clic).click().run()
+
+        sans_erreur(at, f"à l'étape {nom} avec une exclusion")
+
+    serie = session(at).series[SERIES[0]]
+
+    verifier("aucun indicateur journalier sur la période",
+             serie.indicateurs.loc["2025-06-10":"2025-06-20"].empty
+             and len(serie.indicateurs) == len(temoin) - 11,
+             f"{len(temoin)} puis {len(serie.indicateurs)} jour(s)")
+
+    verifier("aucun indicateur écophysiologique sur la période",
+             serie.ecophysio.loc["2025-06-10":"2025-06-20"].isna().all().all())
+
+    verifier("les jours exclus ne comptent pas comme ajustés",
+             at.session_state["resultat_e6_qualite"]["Jours ajustés"].iloc[0]
+             == len(serie.serie_ajustee) - 11)
+
+    from etapes import e8_export
+
+    fichiers, _ = e8_export._preparer(
+        session(at), {"serie": True, "journaliers": False,
+                      "ecophysio": False, "dates": False})
+
+    verifier("la liste des exclusions accompagne l'export",
+             b"2025-06-10;2025-06-20;11"
+             in fichiers["dendro_pechers_NLAGF1_periodes_exclues.csv"])
+
+    # Et le retour en arrière redonne exactement les valeurs d'origine.
+    at = aller_a(at, etape)
+
+    with silence():
+        bouton(at, "Rétablir").click().run()
+
+    at = aller_a(at, "4 · Indicateurs journaliers")
+
+    with silence():
+        bouton(at, "Calculer").click().run()
+
+    verifier("rétablir la période redonne les valeurs d'origine",
+             session(at).series[SERIES[0]].indicateurs.equals(temoin))
+
+    at = exclure(aller_a(at, etape), fin, debut)
+
+    verifier("une période à l'envers est refusée",
+             len(at.error) == 1 and not session(at).exclusions)
+
+
+def test_exclusion_dune_seule_serie():
+    """
+    Exclure une période d'une série ne doit rien changer aux autres, pas même
+    leurs résultats déjà calculés.
+    """
+
+    print("\nExclusion d'une seule série")
+
+    at = aller_a(charger(inspecter(demarrer())), "4 · Indicateurs journaliers")
+
+    with silence():
+        bouton(at, "Calculer").click().run()
+
+    at = exclure(aller_a(at, "3 bis · Périodes exclues"),
+                 datetime.date(2025, 6, 10), datetime.date(2025, 6, 20),
+                 [SERIES[0]])
+
+    sans_erreur(at, "à l'exclusion d'une seule série")
+
+    s = session(at)
+
+    verifier("seule la série visée est à recalculer",
+             s.series[SERIES[0]].indicateurs is None
+             and s.series[SERIES[1]].indicateurs is not None)
+
+    verifier("le récapitulatif garde la ligne de l'autre",
+             list(at.session_state["resultat_e4_recap"]["Série"])
+             == [SERIES[1]])
+
+    verifier("les mesures de l'autre sont intactes",
+             s.series[SERIES[1]].valeurs().equals(
+                 s.series[SERIES[1]].dataset.data["NLT2"]))
+
+
+def test_exclusions_affichage_et_export():
+    """
+    Une période en bout de série doit se voir, une date interpolée doit être
+    marquée dans le fichier, et une clé libérée ne doit rien transmettre.
+    """
+
+    print("\nExclusions : tracé, dates exportées et retrait")
+
+    at = exclure(aller_a(charger(inspecter(demarrer())),
+                         "3 bis · Périodes exclues"),
+                 datetime.date(2025, 5, 24), datetime.date(2025, 6, 10))
+
+    figure = json.loads(at.get("plotly_chart")[0].proto.spec)
+
+    verifier("une période en début de série est grisée",
+             len(figure["layout"].get("shapes", [])) == 1)
+
+    from etapes import e7_croissance, e8_export
+
+    serie = session(at).series[SERIES[0]]
+    serie.dates_croissance = {2025: {"start": 150, "stop": 270}}
+    serie.resume_croissance = pd.DataFrame(
+        [{"Year": 2025, "Day of maximum growth": 200}])
+
+    alertes = e7_croissance._alertes_dexclusion(serie)
+    tableau = e8_export._dates_en_tableau(serie)
+
+    verifier("la date interpolée est signalée, et elle seule",
+             len(alertes) == 1 and "2025-05-30" in alertes[0], str(alertes))
+
+    verifier("elle est marquée dans le fichier exporté",
+             list(tableau.iloc[0]) == [2025, 150, 270, True, False],
+             str(tableau.to_dict("records")))
+
+    at = exclure(at, datetime.date(2025, 7, 1), datetime.date(2025, 7, 2),
+                 [SERIES[0]])
+    s = session(at)
+    s.retirer_series([SERIES[0]])
+
+    verifier("retirer une série emporte ses seules exclusions",
+             [p.series for p in s.exclusions] == [None],
+             str(s.exclusions))
+
+
 def test_tableaux_de_definitions():
     """
     Les modes de calcul doivent être lisibles en entier.
@@ -822,7 +1013,7 @@ def test_metier_reste_neutre():
 
     print("\nNeutralité des modules partagés")
 
-    for module in ("series.py", "indicateurs.py"):
+    for module in ("series.py", "indicateurs.py", "exclusions.py"):
 
         source = (RACINE / "lvdt" / module).read_text(
             encoding="utf-8")
@@ -899,6 +1090,9 @@ def principal():
         test_lissage_et_retrace,
         test_dates_de_croissance,
         test_export,
+        test_periodes_exclues,
+        test_exclusion_dune_seule_serie,
+        test_exclusions_affichage_et_export,
         test_tableaux_de_definitions,
         test_metier_reste_neutre,
         test_catalogues_partages,

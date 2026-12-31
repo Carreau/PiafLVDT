@@ -86,6 +86,7 @@ façade et recevant des DataFrames / Series :
 | `freezing.py` | épisode de gel |
 | `series.py` | `Serie` et `Session` : ce qu'est une série, et les trois listes. **Aucune interface** — partagé par le notebook et l'application web |
 | `indicateurs.py` | les catalogues (`VARIABLES_JOURNALIERES`, `INDICATEURS_ECOPHYSIO`, `ETIQUETTES`) et leur calcul (`calculer_journaliers`, `calculer_ecophysio`). **Aucune interface**, partagé lui aussi |
+| `exclusions.py` | `PeriodeExclue` et ce que chaque calcul fait des périodes exclues. **Aucune interface** |
 | `plot_utils.py`, `export_utils.py` | figures matplotlib (notebook) et écriture CSV |
 | `plot_plotly.py` | les mêmes figures en Plotly, pour l'application web |
 
@@ -386,7 +387,32 @@ tests écrit directement son état d'édition
 transmet. Et les objets widgets d'une exécution ne commandent plus rien à la
 suivante : il faut les relire après chaque `at.run()`.
 
-**Les huit étapes sont écrites.** L'export y propose une archive à
+**Périodes exclues (étape « 3 bis »), décembre 2026.** Propre à
+l'application web ; le notebook laisse la liste vide et ses résultats sont
+inchangés. Le numéro « 3 bis » évite de renuméroter les étapes 4 à 8, que les
+messages et la documentation citent, et qui sont celles du notebook.
+
+- `Session.exclusions` est **une seule liste, partagée** avec chaque `Serie` :
+  la modifier en place, ne jamais la réaffecter. Une période vise toutes les
+  séries (`series=None`, y compris celles chargées plus tard) ou un tuple de
+  clés.
+- **`dataset.data` n'est jamais modifié.** Un calcul doit lire la série par
+  `Serie.valeurs()`, `exclusions.dataset_retenu` ou `exclusions.objet_dendro` ;
+  passer par `dataset.data` ou `dataset.get_series` ignore les exclusions en
+  silence. Le nettoyage, lui, travaille volontairement sur la série entière.
+- **Le GAM numérote les jours disponibles, pas les dates.** Un mois exclu y
+  deviendrait un saut d'un jour et le maximum de la dérivée. `ajuster_gam`
+  ajuste donc sur le vrai numéro de jour et prédit tous les jours, période
+  comprise ; l'étape 7 signale les dates qui y tombent. Les trous **naturels**
+  d'une série sans exclusion gardent, eux, l'ancien comportement.
+- `_DendroAvecExclusions` hérite de `dendro` : c'est là, et non dans
+  `dendro.py`, que GRO, sa vitesse et Ω sont protégés des valeurs inventées.
+- Un changement passe par `reinitialiser_resultats()` et
+  `etat.oublier_series(cles)`, qui ne retire que les lignes périmées des
+  tableaux de synthèse. Une étape qui range un nouveau tableau par série doit
+  y ajouter sa clé.
+
+**Les étapes sont toutes écrites.** L'export y propose une archive à
 télécharger en plus de l'écriture dans un dossier : ce n'est pas du confort,
 c'est ce qui le rendra utilisable une fois l'application sur un serveur, où
 le dossier serait celui du serveur.

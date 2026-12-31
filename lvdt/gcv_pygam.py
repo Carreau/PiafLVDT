@@ -147,7 +147,14 @@ def evaluate_gcv_pygam(
 
     return summary, best_model, y_smooth
 
-def evaluate_gcv_pygam2(x, y, n_splines=None, year=None):
+def evaluate_gcv_pygam2(x, y, n_splines=None, year=None, x_model=None):
+    """
+    Ajuste un GAM, le paramètre de lissage étant choisi par GCV.
+
+    `x_model` donne l'abscisse numérique de chaque point. À None, les points
+    sont numérotés 0, 1, 2…, ce qui suppose qu'il ne manque aucun jour. Ne pas
+    le combiner avec `year`, qui filtre x et y mais pas lui.
+    """
 
     # Le filtrage par année doit se faire avant toute conversion en tableau :
     # `np.asarray` détruit l'index temporel et `.year` n'existe plus ensuite.
@@ -164,7 +171,8 @@ def evaluate_gcv_pygam2(x, y, n_splines=None, year=None):
     y = np.asarray(y)
 
     # x utilisé par PyGAM
-    x_model = np.arange(len(x))
+    if x_model is None:
+        x_model = np.arange(len(x))
 
     X = x_model.reshape(-1, 1)
 
@@ -296,4 +304,4 @@ def fit_pygam_window(
         "smoothed": yhat,
         "label": "PyGAM (période)",
         "model": gam,
-    }
+    }

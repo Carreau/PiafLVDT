@@ -18,6 +18,11 @@ boutons, à suivre dans l'ordre.
 7. Taux de croissance et dates de début et de fin de croissance
 8. Export des résultats en CSV
 
+L'interface web ajoute une étape « 3 bis », les **périodes exclues** : des
+journées à écarter de l'analyse (panne de capteur, intervention, gel), pour
+toutes les séries ou pour certaines seulement. Rien n'est effacé, et une
+période se rétablit d'un clic.
+
 Plusieurs séries peuvent être étudiées ensemble, prises dans un même fichier
 ou dans plusieurs. Elles sont nettoyées une par une — les sauts d'aiguille
 sont propres à chaque capteur — puis analysées en bloc et superposées sur les
@@ -44,7 +49,7 @@ irréversible ne recule jamais.*
 ## Deux interfaces, un même cœur
 
 Les mêmes huit étapes et exactement les mêmes calculs sont offerts de deux
-façons. Les deux partagent les mêmes modules, la même définition d'une série
+façons ; seule l'exclusion de périodes est propre à l'interface web. Les deux partagent les mêmes modules, la même définition d'une série
 et les mêmes catalogues d'indicateurs : les résultats sont identiques, et on
 passe de l'une à l'autre sans rien perdre.
 
@@ -52,7 +57,7 @@ passe de l'une à l'autre sans rien perdre.
 |---|---|---|
 | Pour qui | l'usage courant | la référence, et pour aller plus loin |
 | Lancement | `./lancer_application.sh` | `jupyter lab` |
-| Navigation | une barre latérale et huit onglets | huit cellules à dérouler |
+| Navigation | une barre latérale et neuf onglets | huit cellules à dérouler |
 | Graphiques | Plotly : zoom, survol, légende cliquable | matplotlib + `ipympl` |
 | Écrire du Python | non | oui, dans une cellule |
 
@@ -187,9 +192,11 @@ Avant chaque commit, un coup d'œil à `git status --short` et
 | `lvdt/DendroDataset.py` | l'API, point d'entrée du traitement |
 | `lvdt/series.py` | ce qu'est une série ; partagé par les deux interfaces |
 | `lvdt/indicateurs.py` | catalogues des variables et des indicateurs, et leur calcul ; partagés |
+| `lvdt/exclusions.py` | périodes exclues de l'analyse, et ce que chaque calcul en fait |
 | `lvdt/dendro.py` | indicateurs de Feuer et al. (2025), code tiers |
 | `lvdt/plot_utils.py` | figures matplotlib, pour le notebook |
 | `lvdt/plot_plotly.py` | figures Plotly, pour l'interface web |
+| `lvdt/plot_exclusions.py` | périodes exclues, grisées sur les figures Plotly |
 | `data/` | jeux de données d'exemple |
 | `GUIDE_INSTALLATION_ENVIRONNEMENT.md` | installation détaillée |
 | `CLAUDE.md` | notes de développement : architecture et pièges connus |

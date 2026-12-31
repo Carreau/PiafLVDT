@@ -17,6 +17,8 @@ notebook et sa suite de tests ne voient aucune différence.
 
 import pandas as pd
 
+from exclusions import dataset_retenu, objet_dendro, retirer_journees
+
 
 VARIABLES_JOURNALIERES = {
     "median": (
@@ -228,7 +230,7 @@ def calculer_ecophysio(serie_choisie, noms, jours_fenetre):
         liste en clair des indicateurs qui n'ont pas pu être calculés.
     """
 
-    serie = serie_choisie.dataset.get_series(serie_choisie.colonne)
+    serie = objet_dendro(serie_choisie)
 
     index = serie.data.index
 
@@ -249,8 +251,12 @@ def calculer_ecophysio(serie_choisie, noms, jours_fenetre):
             # La dérivée passe par un filtre de Savitzky-Golay dont la fenêtre
             # vaut points_per_day × jours. Plus longue que la série, scipy
             # s'arrête sur une erreur peu lisible : on l'annonce en clair.
-            if serie.points_per_day * jours_fenetre > len(serie.data):
-                jours_possibles = len(serie.data) // serie.points_per_day
+            # On compte les points de GRO : une exclusion en bout de série en
+            # laisse moins que de données.
+            longueur = int(serie.GRO().count())
+
+            if serie.points_per_day * jours_fenetre > longueur:
+                jours_possibles = longueur // serie.points_per_day
                 refus.append(
                     f"la vitesse de croissance demande une fenêtre de "
                     f"{jours_fenetre} jours alors que la série n'en compte "
@@ -274,7 +280,12 @@ def calculer_ecophysio(serie_choisie, noms, jours_fenetre):
 
         colonnes[nom] = valeurs
 
-    return pd.DataFrame(colonnes, index=index), refus
+    table = pd.DataFrame(colonnes, index=index)
+
+    if serie_choisie.periodes_exclues():
+        table = serie.vider_exclusions(table)
+
+    return table, refus
 
 
 
@@ -305,13 +316,15 @@ def calculer_journaliers(serie, voulues_stats, voulues_cycle, decalage=0,
 
     morceaux = []
 
+    dataset = dataset_retenu(serie, decalage)
+
     if voulues_stats:
 
         # Les heures du minimum et du maximum demandent un parcours jour par
         # jour : on ne les calcule que si elles sont demandées.
         avec_heures = any(v in VARIABLES_AVEC_HEURES for v in voulues_stats)
 
-        statistiques = serie.dataset.compute_daily_values(
+        statistiques = dataset.compute_daily_values(
             names=[serie.colonne],
             shift=decalage,
             return_hours=avec_heures,
@@ -322,7 +335,7 @@ def calculer_journaliers(serie, voulues_stats, voulues_cycle, decalage=0,
     if voulues_cycle:
 
         cycle = ajouter_dephasage(
-            serie.dataset.compute_daily_cycle_metrics(serie.colonne)
+            dataset.compute_daily_cycle_metrics(serie.colonne)
         )
 
         morceaux.append(
@@ -335,6 +348,8 @@ def calculer_journaliers(serie, voulues_stats, voulues_cycle, decalage=0,
 
     # On rétablit l'ordre du catalogue, que la concaténation ne respecte pas.
     table = table[[v for v in VARIABLES_JOURNALIERES if v in table.columns]]
+
+    table = retirer_journees(table, serie.periodes_exclues(), decalage)
 
     if debut is not None or fin is not None:
         table = table.loc[debut:fin]

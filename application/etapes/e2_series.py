@@ -16,6 +16,7 @@ import streamlit as st
 
 import etat
 import plot_plotly as tracer
+from plot_exclusions import marquer_exclusions
 
 
 # Raccourcis de période. Chacun répond à une question courante : toute la
@@ -157,12 +158,15 @@ def _calculer(session):
 
     etat.retenir("e2_table", pd.DataFrame(lignes) if lignes else None)
     etat.retenir("e2_vides", vides)
-    etat.retenir("e2_figure", tracer.superposer(
+    exclusions = {s.cle: s.periodes_exclues()
+                  for s in session.series_affichees()}
+
+    etat.retenir("e2_figure", marquer_exclusions(tracer.superposer(
         courbes,
         ylabel="Variation (unité du fichier)",
         debut=session.date_debut, fin=session.date_fin,
         hauteur=440,
-    ) if courbes else None)
+    ), exclusions) if courbes else None)
 
 
 def _montrer(session):

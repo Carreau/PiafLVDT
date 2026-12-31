@@ -21,6 +21,7 @@ import pandas as pd
 import streamlit as st
 
 import etat
+import exclusions
 
 
 def afficher():
@@ -45,6 +46,16 @@ def afficher():
     fichiers, manques = _preparer(session, quoi)
 
     _apercu(fichiers, manques)
+
+    if any(s.periodes_exclues() for s in session.series_selectionnees()):
+        st.caption(
+            "La série nettoyée est exportée **entière**, périodes exclues "
+            "comprises ; le fichier `_periodes_exclues.csv` en donne la "
+            "liste. Les indicateurs y sont absents ou vides. Une date de "
+            "croissance peut y tomber, interpolée par le modèle : elle est "
+            "alors marquée `True` dans la colonne `start_interpolated` ou "
+            "`stop_interpolated`."
+        )
 
     if not fichiers:
         return
@@ -88,12 +99,21 @@ def _dates_en_tableau(serie):
     produit un dictionnaire indexé par année.
     """
 
-    return pd.DataFrame([
+    tableau = pd.DataFrame([
         {"year": an,
          "start": bornes.get("start"),
          "stop": bornes.get("stop")}
         for an, bornes in serie.dates_croissance.items()
     ])
+
+    # Une date tombée dans une période exclue ne repose sur aucune mesure :
+    # le fichier doit le dire, l'avertissement de l'étape 7 ne le suit pas.
+    if serie.periodes_exclues():
+        for cle in ("start_interpolated", "stop_interpolated"):
+            tableau[cle] = [bool(bornes.get(cle))
+                            for bornes in serie.dates_croissance.values()]
+
+    return tableau
 
 
 def _preparer(session, quoi):
@@ -117,6 +137,13 @@ def _preparer(session, quoi):
         if quoi["serie"]:
             fichiers[f"{prefixe}_serie_nettoyee.csv"] = _csv(
                 serie.dataset.data[[serie.colonne]]
+            )
+
+        # Les exclusions accompagnent les résultats : sans elles, on ne
+        # saurait pas d'où viennent les jours absents.
+        if serie.periodes_exclues() and any(quoi.values()):
+            fichiers[f"{prefixe}_periodes_exclues.csv"] = _csv(
+                exclusions.en_tableau(serie.periodes_exclues()), index=False
             )
 
         if quoi["journaliers"]:
