@@ -68,6 +68,10 @@ class Serie:
         # Étape 5
         self.ecophysio = None
 
+        # Étape « Tendance et fluctuations »
+        self.tendance = None
+        self.tendance_refus = None  # pourquoi elle n'a pas pu être calculée
+
         # Étape 6
         self.serie_journaliere = None
         self.serie_normalisee = None

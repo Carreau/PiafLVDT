@@ -86,6 +86,8 @@ façade et recevant des DataFrames / Series :
 | `freezing.py` | épisode de gel |
 | `series.py` | `Serie` et `Session` : ce qu'est une série, et les trois listes. **Aucune interface** — partagé par le notebook et l'application web |
 | `indicateurs.py` | les catalogues (`VARIABLES_JOURNALIERES`, `INDICATEURS_ECOPHYSIO`, `ETIQUETTES`) et leur calcul (`calculer_journaliers`, `calculer_ecophysio`). **Aucune interface**, partagé lui aussi |
+| `tendance.py` | sépare tendance (moyenne 24 h) et fluctuation journalière. **Aucune interface** |
+| `plot_tendance.py` | ses figures Plotly ; les courbes s'interrompent sur les lacunes |
 | `plot_utils.py`, `export_utils.py` | figures matplotlib (notebook) et écriture CSV |
 | `plot_plotly.py` | les mêmes figures en Plotly, pour l'application web |
 
@@ -386,7 +388,7 @@ tests écrit directement son état d'édition
 transmet. Et les objets widgets d'une exécution ne commandent plus rien à la
 suivante : il faut les relire après chaque `at.run()`.
 
-**Les huit étapes sont écrites.** L'export y propose une archive à
+**Toutes les étapes sont écrites.** L'export y propose une archive à
 télécharger en plus de l'écriture dans un dossier : ce n'est pas du confort,
 c'est ce qui le rendra utilisable une fois l'application sur un serveur, où
 le dossier serait celui du serveur.
@@ -398,6 +400,16 @@ les réimporte sous leurs anciens noms privés, de sorte que le notebook et sa
 suite de tests ne voient aucune différence. Un test vérifie que ce sont bien
 les **mêmes objets** des deux côtés : une source unique recopiée n'est plus
 une source unique.
+
+**L'étape « Tendance et fluctuations » n'existe que dans l'application web**,
+le notebook étant gelé, et ne porte pas de numéro : aucune étape n'en dépend,
+et la numéroter obligerait à reprendre tous les renvois « étape N ». La
+tendance est celle de `dendro.trend()`, **sauf près des lacunes et aux bouts
+de la série** : `dendro` y accepte une fenêtre de 24 h incomplète, où le cycle
+journalier ne s'annule pas et passe dans la tendance. `tendance.decomposer`
+laisse ces points vides. Elle moyenne sur le temps et non sur les points,
+donc sans grille : un pas de 7 min ou un horodatage flottant ne crée pas de
+fausse lacune. Elle lit la série par `Serie.valeurs()`.
 
 ## Pièges à connaître
 

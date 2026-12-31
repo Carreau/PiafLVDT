@@ -162,8 +162,8 @@ def test_demarrage():
 
     sans_erreur(at, "au démarrage")
 
-    verifier("les huit étapes sont proposées",
-             at.segmented_control and len(at.segmented_control[0].options) == 8,
+    verifier("les neuf étapes sont proposées",
+             at.segmented_control and len(at.segmented_control[0].options) == 9,
              str(len(at.segmented_control[0].options)) + " étape(s)")
 
     verifier("on arrive sur l'étape des données",
@@ -760,6 +760,82 @@ def test_export():
              f"{len(ecrits)} écrit(s)")
 
 
+def test_tendance():
+    """
+    Séparer, tracer, exporter ; et oublier le résultat après un nettoyage.
+    """
+
+    print("\nTendance et fluctuations")
+
+    at = aller_a(charger(inspecter(demarrer())), "Tendance et fluctuations")
+
+    verifier("rien n'est calculé sans clic",
+             all(v.tendance is None for v in session(at).series.values()))
+
+    with silence():
+        bouton(at, "Séparer").click().run()
+
+    sans_erreur(at, "à la séparation")
+
+    s = session(at)
+
+    verifier("chaque série analysée a sa décomposition",
+             all(v.tendance is not None for v in s.series.values()))
+
+    verifier("trois graphiques sont tracés",
+             len(at.get("plotly_chart")) == 3,
+             f"{len(at.get('plotly_chart'))} graphique(s)")
+
+    from etapes import e8_export
+
+    fichiers, _ = e8_export._preparer(
+        s, {"serie": False, "journaliers": False, "ecophysio": False,
+            "dates": False, "tendance": True},
+    )
+
+    verifier("un fichier exporté par série",
+             sorted(fichiers) == [
+                 "dendro_pechers_NLAGF1_tendance_fluctuations.csv",
+                 "dendro_pechers_NLT2_tendance_fluctuations.csv"],
+             str(sorted(fichiers)))
+
+    # Le résumé suit la période choisie, sans nouveau calcul.
+    entier = at.dataframe[0].value.iloc[0, 1]
+    s.date_debut, s.date_fin = (s.etendue()[0],
+                                s.etendue()[0] + (s.etendue()[1]
+                                                  - s.etendue()[0]) / 4)
+
+    with silence():
+        at.run()
+
+    verifier("le résumé suit la période de l'étape 2",
+             at.dataframe[0].value.iloc[0, 1] != entier,
+             f"{entier:.0f} puis {at.dataframe[0].value.iloc[0, 1]:.0f}")
+
+    # Une période sans aucune tendance ne doit pas faire échouer l'étape.
+    s.date_debut = s.date_fin = s.etendue()[0]
+
+    with silence():
+        at.run()
+
+    sans_erreur(at, "sur une période trop courte")
+
+    at = aller_a(at, "3 · Nettoyage")
+
+    with silence():
+        bouton(at, "Nettoyer").click().run()
+
+    verifier("nettoyer une série oublie sa décomposition, et elle seule",
+             [v.tendance is None for v in session(at).series.values()]
+             == [True, False])
+
+    at = aller_a(at, "Tendance et fluctuations")
+
+    verifier("et l'étape signale qu'elle est à recalculer",
+             any("NLAGF1" in i.value and "Séparer" in i.value
+                 for i in at.info))
+
+
 def test_tableaux_de_definitions():
     """
     Les modes de calcul doivent être lisibles en entier.
@@ -822,7 +898,7 @@ def test_metier_reste_neutre():
 
     print("\nNeutralité des modules partagés")
 
-    for module in ("series.py", "indicateurs.py"):
+    for module in ("series.py", "indicateurs.py", "tendance.py"):
 
         source = (RACINE / "lvdt" / module).read_text(
             encoding="utf-8")
@@ -899,6 +975,7 @@ def principal():
         test_lissage_et_retrace,
         test_dates_de_croissance,
         test_export,
+        test_tendance,
         test_tableaux_de_definitions,
         test_metier_reste_neutre,
         test_catalogues_partages,

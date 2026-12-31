@@ -23,7 +23,7 @@ range son résultat dans `etat`, et se contente de le réafficher ensuite.
 
 C'est aussi pourquoi la navigation passe par un sélecteur et non par
 `st.tabs` : Streamlit exécute le corps de **tous** les onglets à chaque
-interaction, ce qui ferait redessiner huit étapes pour un clic.
+interaction, ce qui ferait redessiner neuf étapes pour un clic.
 """
 
 import sys
@@ -50,7 +50,7 @@ import etat
 from amorce import DOSSIER_APPLICATION
 from etapes import (
     e1_donnees, e2_series, e3_nettoyage, e4_journaliers,
-    e5_ecophysio, e6_lissage, e7_croissance, e8_export,
+    e5_ecophysio, e6_lissage, e7_croissance, e8_export, tendance,
 )
 
 
@@ -88,7 +88,8 @@ PANNEAUX = {
     etat.ETAPES[4]: e5_ecophysio.afficher,
     etat.ETAPES[5]: e6_lissage.afficher,
     etat.ETAPES[6]: e7_croissance.afficher,
-    etat.ETAPES[7]: e8_export.afficher,
+    etat.ETAPES[7]: tendance.afficher,
+    etat.ETAPES[8]: e8_export.afficher,
 }
 
 
