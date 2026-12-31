@@ -158,6 +158,8 @@ def _dates_dune_serie(serie, reglages):
         # Des dates saisies ne dépendent d'aucune normalisation.
         serie.dates_croissance_ancienne = None
 
+    serie.reglages["dates"] = dict(reglages)
+
 
 def _alertes_de_bord(serie):
     """

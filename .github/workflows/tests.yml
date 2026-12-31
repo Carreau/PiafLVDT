@@ -26,6 +26,7 @@ jobs:
         python: ["3.12", "3.13"]
         suite:
           - { nom: Notebook et métier, dossier: lvdt, script: tests_outil.py }
+          - { nom: Statistiques, dossier: lvdt, script: tests_comparaison.py }
           - { nom: Application web, dossier: application, script: tests_application.py }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

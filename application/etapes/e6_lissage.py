@@ -151,6 +151,9 @@ def _ajuster(serie, session, reglages):
     )
 
     serie.ajustement = ajustement
+    serie.reglages["lissage"] = {
+        **reglages, "periode": (session.date_debut, session.date_fin),
+    }
     serie.serie_ajustee = pd.Series(
         ajustement["smoothed"], index=pd.DatetimeIndex(ajustement["x"])
     )

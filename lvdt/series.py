@@ -62,6 +62,10 @@ class Serie:
         ne correspondent plus à la série affichée.
         """
 
+        # Les réglages avec lesquels chaque étape a calculé, pour ne pas
+        # comparer entre eux des arbres calculés différemment.
+        self.reglages = {}
+
         # Étape 4 : un seul tableau, statistiques et cycle réunis.
         self.indicateurs = None
 
@@ -145,6 +149,7 @@ class Session:
         # Étape 2
         self.selection = []  # clés traitées par les panneaux 4 à 8
         self.affichage = []  # clés tracées, sous-ensemble de la sélection
+        self.groupes = {}    # clé -> modalité expérimentale (groupes.py)
         self.date_debut = None
         self.date_fin = None
 
@@ -336,6 +341,7 @@ class Session:
         for cle in list(cles):
 
             self.series.pop(cle, None)
+            self.groupes.pop(cle, None)
 
             if cle in self.selection:
                 self.selection.remove(cle)

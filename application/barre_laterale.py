@@ -58,6 +58,9 @@ def _ligne_serie(serie, teinte, session):
             " <span style='color:#15803D;font-weight:700' title='nettoyée'>"
             "&#10003;</span>" if serie.nettoyee() else ""
         )
+        # La modalité est un texte saisi : on l'échappe avant de l'insérer.
+        modalite = session.groupes.get(serie.cle)
+        modalite = f" · {escape(modalite)}" if modalite else ""
         st.markdown(
             f"<div style='line-height:1.25'>"
             f"<span style='display:inline-block;width:9px;height:9px;"
@@ -65,7 +68,7 @@ def _ligne_serie(serie, teinte, session):
             f"<span style='font-weight:600;font-size:0.9rem'>"
             f"{escape(str(serie.colonne))}</span>{marque}"
             f"<br><span style='color:#6B736D;font-size:0.72rem;"
-            f"padding-left:16px'>{escape(Path(serie.chemin).stem)}</span></div>",
+            f"padding-left:16px'>{escape(Path(serie.chemin).stem)}{modalite}</span></div>",
             unsafe_allow_html=True,
         )
 

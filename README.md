@@ -123,6 +123,19 @@ date, et clic sur une entrée de légende pour masquer sa courbe.
 l'application tourne un jour sur un serveur, où le dossier serait celui du
 serveur.
 
+### Comparer des modalités expérimentales
+
+L'interface web a une neuvième étape, « Comparaison ». On y donne une modalité
+à chaque série (proposée d'après les noms : `NLT1`, `NLT2` et `NLT3` donnent
+`NLT`), on regarde la courbe moyenne de chaque modalité, puis on teste leurs
+écarts sur les indicateurs calculés aux étapes 4, 5 et 7.
+
+Chaque arbre compte pour **une** valeur, quel que soit le nombre de jours
+mesurés. Les tests sont l'ANOVA de Welch et le test t de Welch par paire,
+corrigé par la méthode de Holm, avec un test de permutation en contrôle. À
+trois arbres par modalité, seuls de grands écarts sont détectables : une p
+élevée ne prouve pas l'absence d'effet.
+
 ## Lancer le notebook
 
 ```bash
@@ -140,11 +153,12 @@ fonctionne quand même, mais les graphiques sont des images fixes.
 
 ## Vérifier que l'outil fonctionne
 
-Deux suites de tests, une par interface. Du Python ordinaire, sans pytest :
+Deux suites de tests, une par interface, et une pour les statistiques. Du Python ordinaire, sans pytest :
 
 ```bash
 cd application && python tests_application.py   # l'interface web
 cd lvdt        && python tests_outil.py         # le notebook et le métier
+cd lvdt        && python tests_comparaison.py   # les modalités et les tests statistiques
 ```
 
 Chacune affiche une ligne par vérification. **À lancer après toute
@@ -187,6 +201,9 @@ Avant chaque commit, un coup d'œil à `git status --short` et
 | `lvdt/DendroDataset.py` | l'API, point d'entrée du traitement |
 | `lvdt/series.py` | ce qu'est une série ; partagé par les deux interfaces |
 | `lvdt/indicateurs.py` | catalogues des variables et des indicateurs, et leur calcul ; partagés |
+| `lvdt/groupes.py`, `lvdt/comparaison.py` | modalités expérimentales, et tests statistiques entre elles |
+| `lvdt/plot_comparaison.py` | figures de la comparaison, pour l'interface web |
+| `lvdt/tests_comparaison.py` | tests des modalités et des statistiques |
 | `lvdt/dendro.py` | indicateurs de Feuer et al. (2025), code tiers |
 | `lvdt/plot_utils.py` | figures matplotlib, pour le notebook |
 | `lvdt/plot_plotly.py` | figures Plotly, pour l'interface web |
