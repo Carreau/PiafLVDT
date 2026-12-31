@@ -19,7 +19,9 @@ import pandas as pd
 import streamlit as st
 
 import etat
+import exclusions
 import plot_plotly as tracer
+from plot_exclusions import marquer_exclusions
 
 
 def afficher():
@@ -200,9 +202,51 @@ def _alertes_de_bord(serie):
     return alertes
 
 
+def _alertes_dexclusion(serie):
+    """
+    Signale les dates qui tombent dans une période exclue.
+
+    La courbe y est une interpolation du modèle : la date est plausible, mais
+    aucune mesure ne l'appuie. Les dates de début et de fin en portent aussi
+    la marque, que l'export recopie.
+    """
+
+    periodes = serie.periodes_exclues()
+
+    if not periodes:
+        return []
+
+    reperes = [
+        (an, libelle, _en_date(an, bornes.get(cle)))
+        for an, bornes in serie.dates_croissance.items()
+        for cle, libelle in (("start", "le début détecté"),
+                             ("stop", "la fin détectée"))
+    ]
+
+    for an, bornes in serie.dates_croissance.items():
+        for cle in ("start", "stop"):
+            date = _en_date(an, bornes.get(cle))
+            bornes[f"{cle}_interpolated"] = (
+                date is not None and exclusions.jour_exclu(date, periodes))
+
+    reperes += [
+        (int(ligne["Year"]), "le taux maximal",
+         _en_date(int(ligne["Year"]), ligne["Day of maximum growth"]))
+        for ligne in serie.resume_croissance.to_dict("records")
+    ]
+
+    return [
+        f"**{serie.cle}, {an}.** {libelle.capitalize()} ({date:%Y-%m-%d}) "
+        "tombe dans une période exclue : cette date est interpolée par le "
+        "modèle, aucune mesure ne l'appuie."
+        for an, libelle, date in reperes
+        if date is not None and exclusions.jour_exclu(date, periodes)
+    ]
+
+
 def _calculer(session, ajustees, reglages):
 
-    lignes, refus, alertes = [], [], []
+    lignes, refus, alertes, interpolees = [], [], [], []
 
     barre = st.progress(0.0, text="Calcul des dates…")
 
@@ -220,6 +264,9 @@ def _calculer(session, ajustees, reglages):
             continue
 
         alertes.extend(_alertes_de_bord(serie))
+
+        if not reglages["manuel"]:
+            interpolees.extend(_alertes_dexclusion(serie))
 
         for an, bornes in serie.dates_croissance.items():
 
@@ -248,6 +295,7 @@ def _calculer(session, ajustees, reglages):
 
     etat.retenir("e7_dates", pd.DataFrame(lignes))
     etat.retenir("e7_alertes", alertes)
+    etat.retenir("e7_exclusions", interpolees)
 
     texte = (f"Dates calculées pour "
              f"{len({l['Série'] for l in lignes})} série(s).")
@@ -284,6 +332,9 @@ def _montrer(session):
             icon=":material/warning:",
         )
 
+    for alerte in etat.rappeler("e7_exclusions", []):
+        st.warning(alerte, icon=":material/warning:")
+
     a_tracer = [s for s in session.series_affichees()
                 if s.dates_croissance is not None]
 
@@ -304,23 +355,25 @@ def _montrer(session):
         index = pd.DatetimeIndex(serie.ajustement["x"])
         lisse = serie.ajustement["smoothed"]
 
+        exclues = {serie.cle: serie.periodes_exclues()}
+
         st.plotly_chart(
-            tracer.dates_croissance(
+            marquer_exclusions(tracer.dates_croissance(
                 pd.Series(lisse, index=index),
                 serie.dates_croissance,
                 ylabel=("Variation normalisée" if serie.normalisee
                         else "Variation"),
                 teinte=teintes[serie.cle],
-            ),
+            ), exclues),
             width="stretch", config={"displaylogo": False},
             key=f"e7_dates_{serie.cle}",
         )
 
         st.plotly_chart(
-            tracer.courbe_taux(
+            marquer_exclusions(tracer.courbe_taux(
                 pd.Series(np.gradient(lisse), index=index),
                 teinte=teintes[serie.cle],
-            ),
+            ), exclues),
             width="stretch", config={"displaylogo": False},
             key=f"e7_taux_{serie.cle}",
         )

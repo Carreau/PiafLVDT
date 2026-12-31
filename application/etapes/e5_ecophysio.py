@@ -22,6 +22,7 @@ import streamlit as st
 import composants
 import etat
 import plot_plotly as tracer
+from plot_exclusions import marquer_exclusions
 from indicateurs import (
     ECOPHYSIO_AVEC_FENETRE,
     ETIQUETTES,
@@ -211,11 +212,15 @@ def _montrer(session):
     colonnes = [n for n in etat.rappeler("e5_colonnes", [])
                 if any(n in t.columns for t in tables.values())]
 
+    exclusions = {s.cle: s.periodes_exclues()
+                  for s in session.series_affichees()}
+
     # Le tracé, lui, se limite à la fenêtre de dates de l'étape 2.
     for variable, libelle, figure in tracer.par_variable(
         tables, colonnes, etiquettes=ETIQUETTES, teintes=etat.teintes(),
         debut=session.date_debut, fin=session.date_fin,
     ):
+        marquer_exclusions(figure, exclusions)
         st.subheader(libelle)
         st.plotly_chart(figure, width="stretch",
                         config={"displaylogo": False},

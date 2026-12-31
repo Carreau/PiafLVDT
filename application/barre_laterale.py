@@ -206,6 +206,7 @@ def _recapitulatif(session):
         ("Période", periode + note),
         ("Analysées", f"{len(session.selection)} sur {len(session.series)}"),
         ("Nettoyées", f"{nettoyees} sur {len(session.series)}"),
+        ("Périodes exclues", str(len(session.exclusions) or "aucune")),
         ("Modèles ajustés", f"{ajustees} sur {len(session.selection) or 1}"),
     ):
         st.markdown(

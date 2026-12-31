@@ -16,6 +16,7 @@ tests du notebook le vérifie.
 
 from catalogue import apercu_fichier, cle_serie, lire_colonnes
 from DendroDataset import DendroDataset
+from exclusions import masque, sans_series
 
 
 class Serie:
@@ -35,7 +36,8 @@ class Serie:
     mégaoctet pour une saison au pas de 15 minutes.
     """
 
-    def __init__(self, cle, chemin, colonne, dataset, unite, grandeur, rang=0):
+    def __init__(self, cle, chemin, colonne, dataset, unite, grandeur, rang=0,
+                 exclusions=None):
 
         self.cle = cle
         self.chemin = chemin
@@ -50,6 +52,11 @@ class Serie:
         # croit lire une série alors qu'on en lit une autre. Le notebook ne
         # s'en sert pas ; il est là pour que les deux interfaces puissent.
         self.rang = rang
+
+        # La liste des périodes exclues de la session, partagée et non
+        # copiée : une série rechargée, ou chargée après coup, respecte
+        # d'emblée les exclusions déjà saisies. Le notebook la laisse vide.
+        self._exclusions = exclusions if exclusions is not None else []
 
         self.reinitialiser_resultats()
 
@@ -81,12 +88,29 @@ class Serie:
 
     # -- accès pratiques ----------------------------------------------------
 
+    def periodes_exclues(self):
+        """
+        Les périodes exclues de l'analyse qui concernent cette série.
+        """
+
+        return [p for p in self._exclusions if p.concerne(self.cle)]
+
     def valeurs(self, debut=None, fin=None):
         """
         La série elle-même, restreinte à la fenêtre d'analyse.
+
+        Les mesures des périodes exclues y valent NaN. C'est par ici qu'un
+        calcul doit lire la série : `dataset.data` ignore les exclusions.
         """
 
-        return self.dataset.data[self.colonne].loc[debut:fin]
+        valeurs = self.dataset.data[self.colonne].loc[debut:fin]
+
+        periodes = self.periodes_exclues()
+
+        if not periodes:
+            return valeurs
+
+        return valeurs.mask(masque(valeurs.index, periodes))
 
     def medianes_journalieres(self, debut=None, fin=None):
         """
@@ -144,6 +168,11 @@ class Session:
         self.affichage = []  # clés tracées, sous-ensemble de la sélection
         self.date_debut = None
         self.date_fin = None
+
+        # Étape 3 bis : les périodes exclues, `PeriodeExclue`. Cette liste est
+        # partagée avec chaque série : la modifier en place, ne jamais la
+        # remplacer.
+        self.exclusions = []
 
         # Étape 3 : la série sur laquelle travaille le panneau de nettoyage.
         # Le nettoyage reste série par série, les sauts d'aiguille n'ayant
@@ -222,6 +251,18 @@ class Session:
         serie = self.serie()
 
         return serie.chemin if serie is not None else None
+
+    def periodes_exclues(self):
+        """
+        Les périodes exclues qui concernent la série courante.
+
+        Comme `dataset` et `colonne` : les calculs acceptent la session à la
+        place d'une série, elle doit donc en offrir les mêmes accès.
+        """
+
+        serie = self.serie()
+
+        return serie.periodes_exclues() if serie is not None else []
 
     def etendue(self):
         """
@@ -308,6 +349,7 @@ class Session:
                 unite=unite,
                 grandeur=grandeur,
                 rang=rang,
+                exclusions=self.exclusions,
             )
 
             ajoutees.append(cle)
@@ -330,7 +372,9 @@ class Session:
         Oublie des séries et libère la mémoire qu'elles occupaient.
         """
 
-        for cle in list(cles):
+        cles = list(cles)
+
+        for cle in cles:
 
             self.series.pop(cle, None)
 
@@ -342,6 +386,10 @@ class Session:
 
             if self.courante == cle:
                 self.courante = None
+
+        # La clé peut resservir pour un autre fichier de même nom, qui
+        # hériterait sinon d'exclusions qui ne le concernent pas.
+        self.exclusions[:] = sans_series(self.exclusions, cles)
 
         if self.courante is None and self.series:
             self.courante = next(iter(self.series))

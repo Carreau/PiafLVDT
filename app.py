@@ -49,7 +49,7 @@ import barre_laterale
 import etat
 from amorce import DOSSIER_APPLICATION
 from etapes import (
-    e1_donnees, e2_series, e3_nettoyage, e4_journaliers,
+    e1_donnees, e2_series, e3_nettoyage, e3b_exclusions, e4_journaliers,
     e5_ecophysio, e6_lissage, e7_croissance, e8_export,
 )
 
@@ -80,16 +80,19 @@ st.markdown(
 )
 
 
-PANNEAUX = {
-    etat.ETAPES[0]: e1_donnees.afficher,
-    etat.ETAPES[1]: e2_series.afficher,
-    etat.ETAPES[2]: e3_nettoyage.afficher,
-    etat.ETAPES[3]: e4_journaliers.afficher,
-    etat.ETAPES[4]: e5_ecophysio.afficher,
-    etat.ETAPES[5]: e6_lissage.afficher,
-    etat.ETAPES[6]: e7_croissance.afficher,
-    etat.ETAPES[7]: e8_export.afficher,
-}
+# Dans l'ordre de `etat.ETAPES` : insérer une étape se fait à la même place
+# dans les deux listes, sans renuméroter les suivantes.
+PANNEAUX = dict(zip(etat.ETAPES, (
+    e1_donnees.afficher,
+    e2_series.afficher,
+    e3_nettoyage.afficher,
+    e3b_exclusions.afficher,
+    e4_journaliers.afficher,
+    e5_ecophysio.afficher,
+    e6_lissage.afficher,
+    e7_croissance.afficher,
+    e8_export.afficher,
+), strict=True))
 
 
 barre_laterale.dessiner()

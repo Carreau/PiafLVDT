@@ -19,7 +19,9 @@ import pandas as pd
 import streamlit as st
 
 import etat
+import exclusions
 import plot_plotly as tracer
+from plot_exclusions import marquer_exclusions
 
 
 def afficher():
@@ -136,9 +138,8 @@ def _ajuster(serie, session, reglages):
     serie.serie_normalisee = valeurs
     serie.normalisee = reglages["normaliser"]
 
-    ajustement = serie.dataset.evaluate_gcv_pygam2(
-        x=valeurs.index,
-        y=valeurs.values,
+    ajustement = exclusions.ajuster_gam(
+        serie, valeurs,
         n_splines=None if reglages["auto"] else reglages["splines"],
         year=reglages["annee"],
     )
@@ -183,7 +184,10 @@ def _ajuster_toutes(session, reglages):
     etat.retenir("e6_qualite", pd.DataFrame([
         {
             "Série": serie.cle,
-            "Jours ajustés": len(serie.serie_ajustee),
+            # La courbe couvre aussi les jours exclus, qui n'ont pas
+            # servi à l'ajuster.
+            "Jours ajustés": int(serie.serie_normalisee.index.isin(
+                serie.serie_ajustee.index).sum()),
             "Lambda": float(np.ravel(serie.ajustement["lambda"])[0]),
             "GCV": float(serie.ajustement["GCV"]),
             "Degrés de liberté": float(serie.ajustement["EffectiveDF"]),
@@ -245,13 +249,13 @@ def _montrer(session):
     for serie in a_tracer:
         st.subheader(serie.cle)
         st.plotly_chart(
-            tracer.lissage(
-                serie.serie_normalisee.loc[serie.serie_ajustee.index],
+            marquer_exclusions(tracer.lissage(
+                serie.serie_normalisee.reindex(serie.serie_ajustee.index),
                 serie.serie_ajustee,
                 ylabel=("Variation normalisée" if serie.normalisee
                         else "Variation"),
                 teinte=teintes[serie.cle],
-            ),
+            ), {serie.cle: serie.periodes_exclues()}),
             width="stretch", config={"displaylogo": False},
             key=f"e6_fig_{serie.cle}",
         )
