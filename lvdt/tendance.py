@@ -163,6 +163,32 @@ def decomposer(valeurs):
     })
 
 
+def _retablir_lacunes(valeurs, originales):
+    """
+    Vide les valeurs situées dans une lacune des mesures d'origine.
+
+    Le nettoyage (étape 3) reporte la dernière valeur connue dans les lacunes.
+    Sans ce rétablissement, une panne de trois jours passerait pour trois
+    jours de mesures parfaitement plates.
+    """
+
+    connues = originales.dropna().index.unique().sort_values()
+
+    if connues.empty:
+        return valeurs
+
+    # La mesure d'origine qui précède chaque instant, et celle qui le suit.
+    avant = connues.searchsorted(valeurs.index, side="right") - 1
+    apres = connues.searchsorted(valeurs.index, side="left")
+
+    dedans = (avant >= 0) & (apres < len(connues))
+    mesure = dedans.copy()
+    mesure[dedans] = (connues[apres[dedans]] - connues[avant[dedans]]
+                      <= ecart_tolere(connues))
+
+    return valeurs.where(mesure)
+
+
 def decomposer_serie(serie):
     """
     La décomposition d'une `Serie`, sur toute son étendue.
@@ -171,7 +197,9 @@ def decomposer_serie(serie):
     l'appliquer avant le calcul ferait perdre douze heures à chaque bout.
     """
 
-    return decomposer(serie.valeurs())
+    originales = serie.dataset.original_data[serie.colonne]
+
+    return decomposer(_retablir_lacunes(serie.valeurs(), originales))
 
 
 def pour_trace(colonne):

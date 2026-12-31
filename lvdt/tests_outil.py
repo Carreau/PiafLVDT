@@ -1887,6 +1887,23 @@ def test_tendance_et_fluctuations():
                  reelle["mesure"].reindex(
                      reelle["fluctuation"].dropna().index)))
 
+    # Le nettoyage remplit les lacunes : elles doivent rester des lacunes.
+    from series import Serie
+
+    for nom, trouee in (("valeurs vides", signal.mask(lacune)),
+                        ("lignes absentes", signal[~lacune])):
+        essai = Serie("essai", "essai.csv", "x",
+                      DendroDataset(trouee.to_frame("x")), "um", "diameter")
+        with silence():
+            essai.dataset.clean(columns=["x"])
+        nettoyee = decomposer_serie(essai)
+        verifier(f"une lacune ({nom}) reste vide après nettoyage",
+                 essai.dataset.data["x"].notna().all()
+                 and nettoyee.loc["2025-06-08":"2025-06-10"].isna()
+                 .all(axis=None)
+                 and nettoyee["tendance"].notna().sum()
+                 == en_nan["tendance"].notna().sum())
+
     # `dendro` moyenne 96 points, donc une fenêtre décalée d'un demi-pas : on
     # tolère ce que la tendance parcourt en un pas.
     ecart = (etablie
